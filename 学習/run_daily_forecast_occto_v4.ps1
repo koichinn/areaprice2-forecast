@@ -162,6 +162,8 @@ try{
 
  if($JepxMax -lt $JepxNeed){Log ("WARN JEPX master max={0:yyyy-MM-dd} < 期待={1:yyyy-MM-dd}（11:00ルール）" -f $JepxMax,$JepxNeed) Yellow}else{Log ("JEPX master max={0:yyyy-MM-dd} OK" -f $JepxMax) Green}
 
+ Run-Python '4a 未来気象＆直近履歴更新' (Join-Path $Database '天気9エリア\update_weather_forecast_9area_30min.py')
+
  Run-Python '2 過去統合データ再生成' (Join-Path $Learning 'integrate_past_data.py')
 
  $Past=Join-Path $Database '統合データ\past_integrated_9area_30min.parquet'
@@ -206,7 +208,7 @@ try{
 
 }catch{Log "WARN OCCTO取得に失敗（予測は続行）: $($_.Exception.Message)" Yellow}
 
- Run-Python '4 未来気象更新' (Join-Path $Database '天気9エリア\update_weather_forecast_9area_30min.py')
+ Log '4 未来気象更新: Step 4a で実施済み' Gray
 
  Run-Python '5 future統合' (Join-Path $Learning 'integrate_future_data_occto_v3.py')
 
