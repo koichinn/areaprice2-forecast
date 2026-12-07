@@ -45,12 +45,21 @@ IC_KEY = {
     "北海道・本州間電力連系設備": "hokuhon",
     "相馬双葉幹線": "soma",
     "周波数変換設備": "fc",
+    "中部フェンス": "chu_fence",
+    "北陸フェンス": "hkr_fence",
+    "関西フェンス": "kan_fence",
     "関西-中国（東）": "kc_e",
     "関西-中国（西）": "kc_w",
+    "本四連系線": "honshi",
+    "阿南紀北直流幹線": "anan",
     "関門連系線": "kanmon",
 }
 
-IC_DETAIL_KEYS = ["fc", "soma", "hokuhon", "kc_e", "kanmon"]
+IC_LINE_ALIAS = {
+    "西播東岡山線・山崎智頭線": "関西-中国（東）",
+}
+
+IC_DETAIL_KEYS = ["fc", "soma", "hokuhon", "chu_fence", "kan_fence", "kc_e", "honshi", "kanmon"]
 
 
 def _read_csv_occto(p: Path) -> pd.DataFrame | None:
@@ -163,7 +172,10 @@ def build_area_wide_df(base: Path = BASE_OCCTO, include_downloads: bool = True) 
         out["occ_diff_tok_chu_wide_res"] = out["occ_tok_wide_res_rate"] - out["occ_chu_wide_res_rate"]
     if {"occ_tok_wide_util", "occ_chu_wide_util"}.issubset(out.columns):
         out["occ_diff_tok_chu_wide_util"] = out["occ_tok_wide_util"] - out["occ_chu_wide_util"]
+    if {"occ_chu_area_util", "occ_kan_area_util"}.issubset(out.columns):
+        out["occ_diff_chu_kan_util"] = out["occ_chu_area_util"] - out["occ_kan_area_util"]
 
+    out = out.copy()
     out.index.name = "target_datetime"
     return out.sort_index()
 
@@ -174,7 +186,7 @@ def _normalize_ic_wide(d: pd.DataFrame) -> pd.DataFrame | None:
         dcol = "対象年月日" if "対象年月日" in d.columns else "年月日"
         out = pd.DataFrame({
             "dt": _parse_dt(d[dcol], d["時刻"]),
-            "line": d["連系線名"].astype(str).str.strip(),
+            "line": d["連系線名"].astype(str).str.strip().replace(IC_LINE_ALIAS),
             "fwd_cap": pd.to_numeric(d["順方向運用容量(MW)"], errors="coerce"),
             "bwd_cap": pd.to_numeric(d["逆方向運用容量(MW)"], errors="coerce"),
             "fwd_margin": pd.to_numeric(d["順方向マージン(MW)"], errors="coerce"),
@@ -190,7 +202,7 @@ def _normalize_ic_wide(d: pd.DataFrame) -> pd.DataFrame | None:
         dcol = "年月日" if "年月日" in d.columns else "対象年月日"
         d = d.copy()
         d["dt"] = _parse_dt(d[dcol], d["時刻"])
-        d["line"] = d["連系線"].astype(str).str.strip()
+        d["line"] = d["連系線"].astype(str).str.strip().replace(IC_LINE_ALIAS)
         d["dir"] = d["方向"].astype(str).str.strip()
         for c in ("空容量", "計画潮流", "マージン", "運用容量"):
             if c in d.columns:
