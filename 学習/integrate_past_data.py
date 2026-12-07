@@ -53,9 +53,9 @@ def assert_unique(df, keys, name):
         raise ValueError(f"{name}のキーが重複しています: {sample}")
 
 
-def pad_lagging_areas(supply):
-    """需給が全体最新時刻より前で止まっているエリアに、欠損行を追加する。"""
-    gmax = supply["datetime"].max()
+def pad_lagging_areas(supply, target_max=None):
+    """需給が全体最新時刻(またはJEPX・気象確定最新時刻)より前で止まっているエリアに、欠損行を追加する。"""
+    gmax = max(supply["datetime"].max(), target_max) if target_max is not None else supply["datetime"].max()
     pads = []
     for area, amax in supply.groupby("area")["datetime"].max().items():
         if amax >= gmax:
@@ -121,8 +121,6 @@ def main():
         df["area"] = normalize_area(df["area"])
         assert_unique(df, ["datetime", "area"], name)
 
-    supply = pad_lagging_areas(supply)
-
     required = {"受渡日", "時刻コード", *JEPX_COMMON}
     missing = required - set(jepx.columns)
     if missing:
@@ -131,6 +129,9 @@ def main():
     if not code_num.between(1, 48).all():
         raise ValueError("JEPX時刻コードに1～48以外があります")
     jepx["datetime"] = pd.to_datetime(jepx["受渡日"], errors="raise") + pd.to_timedelta((code_num - 1) * 30, unit="m")
+
+    target_max = min(jepx["datetime"].max(), weather["datetime"].max())
+    supply = pad_lagging_areas(supply, target_max=target_max)
 
     common = jepx[["datetime", *JEPX_COMMON]].drop_duplicates("datetime")
     parts = []
