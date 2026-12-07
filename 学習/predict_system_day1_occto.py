@@ -422,9 +422,12 @@ def v3_ensemble_predict(d_panel: pd.DataFrame, anc_cal: np.ndarray, anc_regime: 
     t_all = pd.to_datetime(d_panel[ev.TCOL])
     dates_norm = t_all.dt.normalize()
     te_min_date = dates_norm[te_mask].min()
-    # 評価対象期間 + 直前21日分の確定実績日(Causal EWMA算出用)をまとめて推論対象とする
-    ctx_tr_mask = tr_mask & (dates_norm >= (te_min_date - pd.Timedelta(days=22))) & (dates_norm < te_min_date)
-    eval_mask = ctx_tr_mask | te_mask
+    # 評価対象期間 + 直前21日分の確定実績日(Causal EWMA算出用: 学習内ctx_tr_mask + クラウド直近OOS ctx_oos_mask)を推論対象とする
+    y_valid_m = pd.to_numeric(d_panel[ev.TARGET], errors="coerce").notna().to_numpy(bool)
+    ctx_win = (dates_norm >= (te_min_date - pd.Timedelta(days=22))) & (dates_norm < te_min_date) & y_valid_m
+    ctx_tr_mask = tr_mask & ctx_win
+    ctx_oos_mask = (~tr_mask) & ctx_win
+    eval_mask = ctx_tr_mask | ctx_oos_mask | te_mask
 
     X = d_panel[cols].to_numpy(dtype=np.float32)
     cfg_all = load_calib_config()
@@ -717,6 +720,47 @@ def build_recent_context_rows(day: pd.Timestamp, d_tr: pd.DataFrame) -> pd.DataF
     if occ_frames:
         occ_all = pd.concat(occ_frames, ignore_index=True).drop_duplicates(ev.TCOL, keep="last")
         ctx = ctx.merge(occ_all[[ev.TCOL] + OCC5], on=ev.TCOL, how="left")
+
+    # JEPX確定実績(day未満のみ、リークゼロ)および確定価格・入札量ラグを補完し、クラウド上のDual EWMA残差凍結を解消
+    jm_path = Path(r"P:\エリアプライス2\database\JPEXデータ\data\jepx_spot_summary_master.csv")
+    if jm_path.exists():
+        try:
+            jm = None
+            for enc in ("utf-8-sig", "cp932"):
+                try:
+                    jm = pd.read_csv(jm_path, encoding=enc, low_memory=False)
+                    break
+                except UnicodeDecodeError:
+                    pass
+            if jm is not None:
+                jm["dt"] = pd.to_datetime(jm["受渡日"]) + pd.to_timedelta((pd.to_numeric(jm["時刻コード"]) - 1) * 30, unit="m")
+                jm = jm.drop_duplicates("dt", keep="last").set_index("dt").sort_index()
+                s_sys = pd.to_numeric(jm["システムプライス(円/kWh)"], errors="coerce")
+                s_tok = pd.to_numeric(jm["エリアプライス東京(円/kWh)"], errors="coerce")
+                s_sell = pd.to_numeric(jm["売り入札量(kWh)"], errors="coerce")
+                s_buy = pd.to_numeric(jm["買い入札量(kWh)"], errors="coerce")
+                dt_ctx = pd.to_datetime(ctx[ev.TCOL])
+                j_cols = {"forecast_horizon_days": np.ones(len(ctx), dtype=float)}
+                # ctx_idx はすべて < day の過去確定日
+                j_cols[ev.TARGET] = s_sys.reindex(dt_ctx).to_numpy(float)
+                for k_lag in (1, 2, 3, 7, 14):
+                    sh = dt_ctx - pd.Timedelta(days=k_lag)
+                    j_cols[f"システムプライス(円/kWh)_lag{k_lag}d"] = s_sys.reindex(sh).to_numpy(float)
+                    j_cols[f"売り入札量(kWh)_lag{k_lag}d"] = s_sell.reindex(sh).to_numpy(float)
+                    j_cols[f"買い入札量(kWh)_lag{k_lag}d"] = s_buy.reindex(sh).to_numpy(float)
+                j_cols["area_price_yen_kwh_lag1d"] = s_tok.reindex(dt_ctx - pd.Timedelta(days=1)).to_numpy(float)
+                l1_v = j_cols["システムプライス(円/kWh)_lag1d"]
+                l7_v = j_cols["システムプライス(円/kWh)_lag7d"]
+                rm = s_sys.rolling(48 * 14, min_periods=48 * 3).mean()
+                rs = s_sys.rolling(48 * 14, min_periods=48 * 3).std().clip(lower=0.5)
+                j_cols["pr_price_lag1"] = l1_v
+                j_cols["pr_momentum_1_7"] = l1_v - l7_v
+                j_cols["pr_lag1_zscore"] = ((s_sys - rm) / rs).reindex(dt_ctx - pd.Timedelta(days=1)).to_numpy(float)
+                j_cols["pr_dow"] = dt_ctx.dt.dayofweek.to_numpy(float)
+                j_cols["pr_is_weekend"] = (dt_ctx.dt.dayofweek >= 5).astype(float).to_numpy()
+                ctx = pd.concat([ctx.copy(), pd.DataFrame(j_cols, index=ctx.index)], axis=1)
+        except Exception as e_jm:
+            print(f"WARN build_recent_context_rows JEPX補完スキップ: {e_jm}")
 
     existing_t = set(pd.to_datetime(d_tr[ev.TCOL]))
     return ctx[~ctx[ev.TCOL].isin(existing_t)].reset_index(drop=True)
