@@ -32,7 +32,8 @@ JEPX_MASTER = Path(r"P:\エリアプライス2\database\JPEXデータ\data\jepx_
 PRED_HIST_CSV = OUT / "forecast_area_day1_recon_history.csv"
 
 AREAS = ["hokkaido", "tohoku", "tokyo", "chubu", "hokuriku", "kansai", "chugoku", "shikoku", "kyushu"]
-AREA_BLEND_W = {"chubu": 0.35, "chugoku": 0.80, "shikoku": 0.75, "kyushu": 0.85}
+AREA_BLEND_W = {"hokkaido": 0.60, "chubu": 0.35, "chugoku": 0.80, "shikoku": 0.75, "kyushu": 0.85}
+WEST_DECOUPLE_AREAS = {"hokuriku", "kansai", "chugoku", "shikoku"}
 CAL_ANCHOR_AREAS = {"kansai", "chugoku"}
 NOACT = r"^(?!システムプライス|area_price_yen_kwh|売り入札量|買い入札量|約定総量|pr_|premium_|dt_).*_lag\d+d$"
 
@@ -193,10 +194,44 @@ def apply_history_drift_correction(area: str, pred_prices: np.ndarray, target_dt
         ewma_bias = float(daily_med_err.ewm(span=span, min_periods=2).mean().iloc[-1])
         if not np.isfinite(ewma_bias):
             return pred_prices, 0.0
-        adj = float(np.clip(k * ewma_bias, -2.0, 2.0))
+        adj = float(np.clip(k * ewma_bias, -2.8, 2.8))
         return pred_prices + adj, adj
     except Exception:
         return pred_prices, 0.0
+
+
+def compute_west_split_weights(area: str, w_base: float, idx: pd.DatetimeIndex, xa: pd.DataFrame) -> np.ndarray:
+    """中部-関西/北陸フェンス混雑または確定D-1中部価格乖離(>=4円)時に、高値システム連動を切り離し直接予測比率を高める"""
+    w_vec = np.full(len(idx), float(w_base), dtype=float)
+    if area not in WEST_DECOUPLE_AREAS:
+        return w_vec
+    is_split = np.zeros(len(idx), dtype=bool)
+    try:
+        for fc_col in ("ic_chu_fence_fwd_free", "ic_kan_fence_fwd_free"):
+            if fc_col in xa.columns:
+                fv = pd.to_numeric(xa[fc_col], errors="coerce").to_numpy(float)
+                is_split |= np.isfinite(fv) & (fv <= 350.0)
+        if JEPX_MASTER.exists() and area in AREA_JP:
+            jepx = None
+            for enc in ("utf-8-sig", "cp932"):
+                try:
+                    jepx = pd.read_csv(JEPX_MASTER, encoding=enc, low_memory=False)
+                    break
+                except UnicodeDecodeError:
+                    pass
+            if jepx is not None:
+                jepx["dt"] = pd.to_datetime(jepx["受渡日"]) + pd.to_timedelta((pd.to_numeric(jepx["時刻コード"]) - 1) * 30, unit="m")
+                jm_idx = jepx.drop_duplicates("dt", keep="last").set_index("dt")
+                s_chu = pd.to_numeric(jm_idx["エリアプライス中部(円/kWh)"], errors="coerce")
+                s_ar = pd.to_numeric(jm_idx[f"エリアプライス{AREA_JP[area]}(円/kWh)"], errors="coerce")
+                sp_l1 = (s_chu - s_ar).reindex(idx - pd.Timedelta(days=1)).to_numpy(float)
+                is_split |= np.isfinite(sp_l1) & (sp_l1 >= 4.0)
+    except Exception:
+        pass
+    if is_split.any():
+        w_vec = np.where(is_split, np.maximum(w_base, 0.90), w_vec)
+        print(f"  [West Split Decoupling] {area}: {int(is_split.sum())}/48 コマで直接予測比率を {np.maximum(w_base, 0.90):.2f} に強化")
+    return w_vec
 
 
 def prep(area, v8dir=None):
@@ -377,7 +412,8 @@ def predict(a):
                     pr = pr_hgb
 
                 w_ar = float(m.get("blend_w", AREA_BLEND_W.get(ar, a.blend_weight)))
-                bl_raw, rec = blend(d, pr, sp.to_numpy(float), w_ar)
+                w_vec = compute_west_split_weights(ar, w_ar, idx, xa)
+                bl_raw, rec = blend(d, pr, sp.to_numpy(float), w_vec)
 
                 # 3. 水準ドリフト補正 (EWMA) + JEPX最低価格クリップ
                 bl, drift_adj = apply_history_drift_correction(ar, bl_raw, idx, k=0.45, span=3)
@@ -402,7 +438,8 @@ def predict(a):
                 X_p = E.matrix(xp.reset_index(), cp)
                 d, pr = predict_rows(F, X_a, lag, X_p)
                 w_ar = float(AREA_BLEND_W.get(ar, a.blend_weight))
-                bl_raw, rec = blend(d, pr, sp.to_numpy(float), w_ar)
+                w_vec = compute_west_split_weights(ar, w_ar, idx, xa)
+                bl_raw, rec = blend(d, pr, sp.to_numpy(float), w_vec)
                 bl, drift_adj = apply_history_drift_correction(ar, bl_raw, idx, k=0.45, span=3)
                 bl = np.clip(bl, 0.01, None)
                 n_a = F.n_a
