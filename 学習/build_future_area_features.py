@@ -93,7 +93,11 @@ def load_jepx():
 
         c = f"エリアプライス{jp}(円/kWh)"
 
-        if c in j.columns: parts.append(pd.DataFrame({"datetime": j["datetime"], "area": en, "area_price_yen_kwh": pd.to_numeric(j[c], errors="coerce"), SYSCOL: pd.to_numeric(j[SYSCOL], errors="coerce")}))
+        if c in j.columns:
+            df_p = pd.DataFrame({"datetime": j["datetime"], "area": en, "area_price_yen_kwh": pd.to_numeric(j[c], errors="coerce"), SYSCOL: pd.to_numeric(j[SYSCOL], errors="coerce")})
+            for bc in ("売り入札量(kWh)", "買い入札量(kWh)", "約定総量(kWh)"):
+                if bc in j.columns: df_p[bc] = pd.to_numeric(j[bc], errors="coerce")
+            parts.append(df_p)
 
     _JX["jx"] = pd.concat(parts, ignore_index=True) if parts else None; return _JX["jx"]
 
@@ -107,7 +111,7 @@ def fill_prices(d2, day):
 
     m = d2[["datetime", "area"]].merge(jx, on=["datetime", "area"], how="left", validate="many_to_one"); ok = (d2["datetime"] < day).to_numpy(); n0 = 0
 
-    for c in ("area_price_yen_kwh", SYSCOL):
+    for c in [col for col in ("area_price_yen_kwh", SYSCOL, "売り入札量(kWh)", "買い入札量(kWh)", "約定総量(kWh)") if col in m.columns]:
 
         v = m[c].to_numpy(float)
 
@@ -235,7 +239,7 @@ def fetch(a):
 
     sess = FW.requests.Session(); sess.headers["User-Agent"] = "jepx-weather-future/1.0"; t0 = date.today(); fr = []
 
-    for ar in AREAS: print("取得中:", ar); fr.append(FW.fetch_area(sess, bf, ar, t0 - timedelta(days=2), t0 + timedelta(days=8), not a.no_ssl_verify))
+    for ar in AREAS: print("取得中:", ar); fr.append(FW.fetch_area(sess, bf, ar, t0 - timedelta(days=16), t0 + timedelta(days=8), not a.no_ssl_verify))
 
     wf = wf_frame(wfm, bf.to30(pd.concat(fr, ignore_index=True)), AREAS); d = prep(M.v6, INPUT); targets, actual = sets(M, d)
 
