@@ -35,6 +35,15 @@ AREAS = ["hokkaido", "tohoku", "tokyo", "chubu", "hokuriku", "kansai", "chugoku"
 AREA_BLEND_W = {"hokkaido": 0.60, "chubu": 0.35, "chugoku": 0.80, "shikoku": 0.75, "kyushu": 0.85}
 WEST_DECOUPLE_AREAS = {"hokuriku", "kansai", "chugoku", "shikoku"}
 CAL_ANCHOR_AREAS = {"kansai", "chugoku"}
+# ウォークフォワード検証済みの太陽光5地点+ペア特徴量+CatBoost採用エリア＆比率、および条件付きゼロ価格(0.01円)分類モデル設定
+SOLAR5_CAT_AREAS = {"hokkaido", "tohoku", "chubu", "hokuriku", "shikoku", "kyushu"}
+CAT_PRICE_WEIGHT = {"hokkaido": 0.55, "tohoku": 0.55, "chubu": 0.55, "hokuriku": 0.55, "shikoku": 0.45, "kyushu": 0.45}
+ZERO_PRICE_CLF_TYPE = {
+    "hokkaido": "lgb", "tohoku": "lgb", "chubu": "lgb", "hokuriku": "lgb",
+    "kansai": "cat", "chugoku": "lgb", "shikoku": "lgb", "kyushu": "lgb",
+}
+ZERO_PRICE_PROB_THR = 0.55
+ZERO_PRICE_RECENCY_MIN_SLOTS = 2.0
 NOACT = r"^(?!システムプライス|area_price_yen_kwh|売り入札量|買い入札量|約定総量|pr_|premium_|dt_).*_lag\d+d$"
 
 
@@ -234,8 +243,10 @@ def compute_west_split_weights(area: str, w_base: float, idx: pd.DatetimeIndex, 
     return w_vec
 
 
-def prep(area, v8dir=None):
+def prep(area, v8dir=None, include_solar5_calpair: bool | None = None):
     v8dir = v8dir or V8DIR
+    if include_solar5_calpair is None:
+        include_solar5_calpair = (area in SOLAR5_CAT_AREAS)
     A, acol, _, _ = E.load(v8dir / f"jepx_training_v8_price_regime_{area}_day1.parquet", "area", area)
     P, pcol, _, _ = E.load(v8dir / f"jepx_training_v8_{area}_premium_day1.parquet", "premium", f"{area}_premium")
     ca = [c for c in E.features(A) if not re.search(NOACT, c)]
@@ -255,6 +266,20 @@ def prep(area, v8dir=None):
                 cp = cp + add_p
     except Exception as e_occ:
         print(f"WARN {area} OCCTO/IC結合スキップ: {e_occ}")
+    if include_solar5_calpair:
+        try:
+            import area_solar5_calendar_features as SCF
+            enh = SCF.build_enhanced_area_features(A.index, area, include_zero_hist=False)
+            add_sa = [c for c in enh.columns if c not in ca]
+            add_sp = [c for c in enh.columns if c not in cp]
+            if add_sa:
+                A = A.drop(columns=[c for c in add_sa if c in A.columns], errors="ignore").join(enh[add_sa], how="left")
+                ca = ca + add_sa
+            if add_sp:
+                P = P.drop(columns=[c for c in add_sp if c in P.columns], errors="ignore").join(enh[add_sp], how="left")
+                cp = cp + add_sp
+        except Exception as e_s5:
+            print(f"WARN {area} Solar5/CalPair特徴量結合スキップ: {e_s5}")
     if area in CAL_ANCHOR_AREAS:
         anc_cal, diff_l1 = compute_area_anc_cal(A, acol)
         A["anc_cal_area"] = anc_cal
@@ -391,14 +416,23 @@ def predict(a):
                 occ_day = occ_live.reindex(idx)
                 xa = xa.drop(columns=[c for c in occ_day.columns if c in xa.columns], errors="ignore").join(occ_day, how="left")
                 xp = xp.drop(columns=[c for c in occ_day.columns if c in xp.columns], errors="ignore").join(occ_day, how="left")
+            try:
+                import area_solar5_calendar_features as SCF
+                enh_day = SCF.build_enhanced_area_features(idx, ar, include_zero_hist=True)
+                xa = xa.drop(columns=[c for c in enh_day.columns if c in xa.columns], errors="ignore").join(enh_day, how="left")
+                xp = xp.drop(columns=[c for c in enh_day.columns if c in xp.columns], errors="ignore").join(enh_day, how="left")
+            except Exception as e_s5d:
+                print(f"WARN {ar} Solar5/CalPair推論特徴量スキップ: {e_s5d}")
 
+            zero_slots_cnt = 0
+            cat_used = False
             if models_8 is not None and ar in models_8:
                 m = models_8[ar]
                 acol = m["acol"]
                 ca = m["ca"]
                 cp = m["cp"]
                 use_anc_cal = (m.get("anchor_type") == "anc_cal") or ("anc_cal_area" in ca)
-                if use_anc_cal:
+                if use_anc_cal or ("anc_cal_area" in (m.get("ca_zero") or [])):
                     anc_vals, diff_l1 = compute_area_anc_cal(xa, acol)
                     xa["anc_cal_area"] = anc_vals
                     xa["anc_cal_minus_l1"] = diff_l1
@@ -418,18 +452,32 @@ def predict(a):
                 d_hgb = lag + m["direct_model"].predict(X_a)
                 pr_hgb = m["premium_model"].predict(X_p)
 
-                # 2. Grand Ensemble v4 (LightGBM 物理ブロック MAE/q65)
+                # 2. Grand Ensemble v4/v5 (LightGBM 物理ブロック MAE/q65 + 検証済みエリアの CatBoost ブレンド)
                 if "direct_lgb_mae" in m and "direct_lgb_q65" in m:
                     d_lgb_mae = lag + lgb_blocks_predict(m["direct_lgb_mae"], X_a, hours)
                     d_lgb_q65 = lag + lgb_blocks_predict(m["direct_lgb_q65"], X_a, hours)
                     p_lgb_mae = lgb_blocks_predict(m["premium_lgb_mae"], X_p, hours)
                     p_lgb_q65 = lgb_blocks_predict(m["premium_lgb_q65"], X_p, hours)
 
-                    # ハイブリッド・アンサンブル (昼帯 45% HGB + 25% LGB_mae + 30% LGB_q65)
-                    d = np.where(is_day, 0.45 * d_hgb + 0.25 * d_lgb_mae + 0.30 * d_lgb_q65,
-                                         0.75 * d_hgb + 0.15 * d_lgb_mae + 0.10 * d_lgb_q65)
-                    pr = np.where(is_day, 0.45 * pr_hgb + 0.25 * p_lgb_mae + 0.30 * p_lgb_q65,
-                                          0.75 * pr_hgb + 0.15 * p_lgb_mae + 0.10 * p_lgb_q65)
+                    d_v4 = np.where(is_day, 0.45 * d_hgb + 0.25 * d_lgb_mae + 0.30 * d_lgb_q65,
+                                            0.75 * d_hgb + 0.15 * d_lgb_mae + 0.10 * d_lgb_q65)
+                    pr_v4 = np.where(is_day, 0.45 * pr_hgb + 0.25 * p_lgb_mae + 0.30 * p_lgb_q65,
+                                             0.75 * pr_hgb + 0.15 * p_lgb_mae + 0.10 * p_lgb_q65)
+                    w_cat = float(m.get("w_cat", 0.0))
+                    if w_cat > 0.0 and "direct_cat" in m and "premium_cat" in m:
+                        try:
+                            d_cat_m = lag + m["direct_cat"].predict(X_a)
+                            p_cat_m = m["premium_cat"].predict(X_p)
+                            d_cat = np.where(is_day, 0.70 * d_cat_m + 0.30 * d_lgb_q65, 0.90 * d_cat_m + 0.10 * d_lgb_q65)
+                            pr_cat = np.where(is_day, 0.70 * p_cat_m + 0.30 * p_lgb_q65, 0.90 * p_cat_m + 0.10 * p_lgb_q65)
+                            d = (1.0 - w_cat) * d_v4 + w_cat * d_cat
+                            pr = (1.0 - w_cat) * pr_v4 + w_cat * pr_cat
+                            cat_used = True
+                        except Exception as e_cat:
+                            print(f"WARN {ar} CatBoost推論スキップ (LGB/HGBへフォールバック): {e_cat}")
+                            d, pr = d_v4, pr_v4
+                    else:
+                        d, pr = d_v4, pr_v4
                 else:
                     d = d_hgb
                     pr = pr_hgb
@@ -445,7 +493,7 @@ def predict(a):
                     bl_raw, ch_used = TSE.blend_with_chronos(ar, day, bl_raw, precomputed=ch_batch)
                     bl_raw, snow_lift_mean = TSE.apply_snow_solar_lift(ar, day, bl_raw)
 
-                # 3. 水準ドリフト補正 (EWMA x LLM drift_k_multiplier) + LLM確信度ゲート付きイベント補正 + JEPX最低価格クリップ
+                # 3. 水準ドリフト補正 (EWMA x LLM drift_k_multiplier) + LLM確信度ゲート付きイベント補正
                 ar_adv = llm_advice_map.get(ar)
                 k_mult = float(np.clip(ar_adv.get("drift_k_multiplier", 1.0), 0.25, 1.30)) if ar_adv else 1.0
                 bl, drift_adj = apply_history_drift_correction(ar, bl_raw, idx, k=0.45 * k_mult, span=3)
@@ -453,6 +501,29 @@ def predict(a):
                 if ar_adv and LRA is not None:
                     bl, llm_off_mean = LRA.apply_llm_slot_offsets(bl, idx, ar_adv)
                 drift_adj = float(drift_adj + llm_off_mean)
+
+                # 4. 条件付きゼロ価格 (0.01円/kWh) 分類モデル (過去100コマ以上 & 直近21日に2コマ以上発生時のみ稼働)
+                z_clf = m.get("zero_clf")
+                ca_zero = m.get("ca_zero")
+                z_thr = float(m.get("zero_thr", ZERO_PRICE_PROB_THR))
+                rec21_cnt = float(pd.to_numeric(xa.get("zp_recent21d_count", pd.Series(0.0)), errors="coerce").max())
+                if z_clf is not None and ca_zero and rec21_cnt >= ZERO_PRICE_RECENCY_MIN_SLOTS:
+                    try:
+                        for c_z in ca_zero:
+                            if c_z not in xa.columns:
+                                xa[c_z] = np.nan
+                        X_z = E.matrix(xa.reset_index(), ca_zero)
+                        day_z_mask = (hours >= 7) & (hours <= 16)
+                        p_zero = np.zeros(len(idx), dtype=float)
+                        p_zero[day_z_mask] = z_clf.predict_proba(X_z[day_z_mask])[:, 1]
+                        is_zero_pred = day_z_mask & (p_zero >= z_thr)
+                        if is_zero_pred.any():
+                            zero_slots_cnt = int(is_zero_pred.sum())
+                            bl = np.where(is_zero_pred, 0.01, bl)
+                            print(f"  [ZeroPrice 0.01] {ar}: {zero_slots_cnt} コマを 0.01円/kWh と判定 (直近21日0.01実績={int(rec21_cnt)}コマ, 最大確率={p_zero.max():.2f})")
+                    except Exception as e_zp:
+                        print(f"WARN {ar} ゼロ価格分類スキップ: {e_zp}")
+
                 bl = np.clip(bl, 0.01, None)
 
                 n_a = m["n_direct"]
@@ -495,9 +566,13 @@ def predict(a):
             if np.nanmin(bl) < -5 or np.nanmax(bl) > 300:
                 raise RuntimeError(f"価格が範囲外({np.nanmin(bl):.1f}〜{np.nanmax(bl):.1f})")
 
-            mdl_tags = f"grand_ens_v4(direct+sys:{model})"
+            mdl_tags = f"grand_ens_v5(direct+sys:{model})"
+            if cat_used:
+                mdl_tags += "+Solar5Cat"
             if ch_used:
                 mdl_tags += "+Chronos10"
+            if zero_slots_cnt > 0:
+                mdl_tags += f"+Zero01({zero_slots_cnt})"
             if snow_lift_mean > 0.001:
                 mdl_tags += f"+SnowSolar({snow_lift_mean:+.2f})"
 
@@ -518,8 +593,8 @@ def predict(a):
                 "train_rows_premium": n_p
             }))
 
-            extra_msg = f" snow={snow_lift_mean:+.2f}" if snow_lift_mean > 0.001 else ""
-            print(f"OK {ar:8s}: [Grand Ens v4{'+Chronos' if ch_used else ''}] 予測 平均={bl.mean():.2f} (drift={drift_adj:+.2f}{extra_msg}) 最小={bl.min():.2f} 最大={bl.max():.2f}")
+            extra_msg = (f" snow={snow_lift_mean:+.2f}" if snow_lift_mean > 0.001 else "") + (f" zero01={zero_slots_cnt}コマ" if zero_slots_cnt > 0 else "")
+            print(f"OK {ar:8s}: [Grand Ens v5{'+Cat' if cat_used else ''}{'+Chronos' if ch_used else ''}] 予測 平均={bl.mean():.2f} (drift={drift_adj:+.2f}{extra_msg}) 最小={bl.min():.2f} 最大={bl.max():.2f}")
 
         except Exception as e:
             warn.append(f"{ar}: {e}")
