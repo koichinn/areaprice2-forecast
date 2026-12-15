@@ -340,6 +340,29 @@ def predict(a):
         except Exception as e_m:
             print(f"WARN 事前学習モデル読込失敗 (オンザフライ学習へフォールバック): {e_m}")
 
+    # 時系列基盤モデル (Chronos-Bolt) 8エリア一括バッチ推論 & LLM相場レジーム診断読込
+    ch_batch: dict[str, np.ndarray] = {}
+    TSE = None
+    try:
+        import tsfm_snow_enhancer as _TSE
+        TSE = _TSE
+        ch_batch = TSE.batch_predict_chronos_48([x for x in AREAS if x != "tokyo"], day)
+        if ch_batch:
+            print(f">> Chronos-Bolt (amazon/chronos-bolt-small) ゼロショット予測を一括生成しました ({len(ch_batch)}/8エリア)")
+    except Exception as e_ts:
+        print(f"WARN Chronos-Bolt 一括推論スキップ: {e_ts}")
+
+    llm_advice_map: dict[str, dict] = {}
+    LRA = None
+    try:
+        import llm_market_regime_advisor as _LRA
+        LRA = _LRA
+        llm_advice_map = LRA.load_llm_regime_advice_for_day(day)
+        if llm_advice_map:
+            print(f">> LLM相場レジーム診断を読み込みました (DAY1={day.strftime('%Y-%m-%d')}, {len(llm_advice_map)}エリア)")
+    except Exception as e_lr:
+        print(f"WARN LLM相場レジーム診断読込スキップ: {e_lr}")
+
     for ar in AREAS:
         try:
             if ar == "tokyo":
@@ -415,8 +438,21 @@ def predict(a):
                 w_vec = compute_west_split_weights(ar, w_ar, idx, xa)
                 bl_raw, rec = blend(d, pr, sp.to_numpy(float), w_vec)
 
-                # 3. 水準ドリフト補正 (EWMA) + JEPX最低価格クリップ
-                bl, drift_adj = apply_history_drift_correction(ar, bl_raw, idx, k=0.45, span=3)
+                # 2b. 時系列基盤モデル (Chronos-Bolt) & 北海道積雪太陽光パネル物理補正 (ドリフト前の生予測に統合)
+                ch_used = False
+                snow_lift_mean = 0.0
+                if TSE is not None:
+                    bl_raw, ch_used = TSE.blend_with_chronos(ar, day, bl_raw, precomputed=ch_batch)
+                    bl_raw, snow_lift_mean = TSE.apply_snow_solar_lift(ar, day, bl_raw)
+
+                # 3. 水準ドリフト補正 (EWMA x LLM drift_k_multiplier) + LLM確信度ゲート付きイベント補正 + JEPX最低価格クリップ
+                ar_adv = llm_advice_map.get(ar)
+                k_mult = float(np.clip(ar_adv.get("drift_k_multiplier", 1.0), 0.25, 1.30)) if ar_adv else 1.0
+                bl, drift_adj = apply_history_drift_correction(ar, bl_raw, idx, k=0.45 * k_mult, span=3)
+                llm_off_mean = 0.0
+                if ar_adv and LRA is not None:
+                    bl, llm_off_mean = LRA.apply_llm_slot_offsets(bl, idx, ar_adv)
+                drift_adj = float(drift_adj + llm_off_mean)
                 bl = np.clip(bl, 0.01, None)
 
                 n_a = m["n_direct"]
@@ -440,13 +476,30 @@ def predict(a):
                 w_ar = float(AREA_BLEND_W.get(ar, a.blend_weight))
                 w_vec = compute_west_split_weights(ar, w_ar, idx, xa)
                 bl_raw, rec = blend(d, pr, sp.to_numpy(float), w_vec)
-                bl, drift_adj = apply_history_drift_correction(ar, bl_raw, idx, k=0.45, span=3)
+                ch_used = False
+                snow_lift_mean = 0.0
+                if TSE is not None:
+                    bl_raw, ch_used = TSE.blend_with_chronos(ar, day, bl_raw, precomputed=ch_batch)
+                    bl_raw, snow_lift_mean = TSE.apply_snow_solar_lift(ar, day, bl_raw)
+                ar_adv = llm_advice_map.get(ar)
+                k_mult = float(np.clip(ar_adv.get("drift_k_multiplier", 1.0), 0.25, 1.30)) if ar_adv else 1.0
+                bl, drift_adj = apply_history_drift_correction(ar, bl_raw, idx, k=0.45 * k_mult, span=3)
+                llm_off_mean = 0.0
+                if ar_adv and LRA is not None:
+                    bl, llm_off_mean = LRA.apply_llm_slot_offsets(bl, idx, ar_adv)
+                drift_adj = float(drift_adj + llm_off_mean)
                 bl = np.clip(bl, 0.01, None)
                 n_a = F.n_a
                 n_p = F.n_p
 
             if np.nanmin(bl) < -5 or np.nanmax(bl) > 300:
                 raise RuntimeError(f"価格が範囲外({np.nanmin(bl):.1f}〜{np.nanmax(bl):.1f})")
+
+            mdl_tags = f"grand_ens_v4(direct+sys:{model})"
+            if ch_used:
+                mdl_tags += "+Chronos10"
+            if snow_lift_mean > 0.001:
+                mdl_tags += f"+SnowSolar({snow_lift_mean:+.2f})"
 
             rows.append(pd.DataFrame({
                 "target_datetime": idx,
@@ -457,7 +510,7 @@ def predict(a):
                 "system_pred": sp.to_numpy(float),
                 "premium_pred": pr,
                 "anchor_lag1d": lag,
-                "model_used": f"grand_ens_v4(direct+sys:{model})",
+                "model_used": mdl_tags,
                 "pred_raw_before_drift": np.clip(bl_raw, 0.01, None),
                 "drift_adjust": drift_adj,
                 "forecast_created_at": now,
@@ -465,7 +518,8 @@ def predict(a):
                 "train_rows_premium": n_p
             }))
 
-            print(f"OK {ar:8s}: [Grand Ens v4] 予測 平均={bl.mean():.2f} (drift={drift_adj:+.2f}) 最小={bl.min():.2f} 最大={bl.max():.2f}")
+            extra_msg = f" snow={snow_lift_mean:+.2f}" if snow_lift_mean > 0.001 else ""
+            print(f"OK {ar:8s}: [Grand Ens v4{'+Chronos' if ch_used else ''}] 予測 平均={bl.mean():.2f} (drift={drift_adj:+.2f}{extra_msg}) 最小={bl.min():.2f} 最大={bl.max():.2f}")
 
         except Exception as e:
             warn.append(f"{ar}: {e}")
