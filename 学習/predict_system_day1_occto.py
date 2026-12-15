@@ -822,9 +822,18 @@ def predict(a):
     t_tr_max = panel_v3.loc[tr_mask, ev.TCOL].max()
     print(f"学習行={int(tr_mask.sum()):,} 最終target={t_tr_max} v4_sub2_super アンサンブル学習中(iter_scale={iter_scale})...")
     pred = v3_ensemble_predict(panel_v3, anc_cal, anc_regime, cm, tr_mask, te_mask, cols, cfg.get("calib_prod", {}), iter_scale=iter_scale)
+    ch_used = False
+    try:
+        import tsfm_snow_enhancer as TSE
+        pred, ch_used = TSE.blend_with_chronos("system", day, pred)
+        if ch_used:
+            pred = np.clip(pred, 0.01, None)
+            print(f"  [TSFM] Chronos-Bolt (w={TSE.CHRONOS_BLEND_W['system']:.2f}) ブレンド適用完了")
+    except Exception as e_ts:
+        print(f"  [TSFM Info] Chronos-Bolt スキップ: {e_ts}")
 
     now = datetime.now().astimezone().isoformat()
-    mdl = "v4_sub2_super+OCCTO5" if use else "v4_sub2_super(OCCTOなし)"
+    mdl = ("v4_sub2_super+OCCTO5" if use else "v4_sub2_super(OCCTOなし)") + ("+Chronos08" if ch_used else "")
     anc_l1_te = pd.to_numeric(panel_v3.loc[te_mask, lag1], errors="coerce").to_numpy(float)
     o = pd.DataFrame({
         "target_datetime": panel_v3.loc[te_mask, ev.TCOL].to_numpy(),
