@@ -281,6 +281,8 @@ try{
      if ($attempt -lt 3) { Log "WARN 6h エリア別の将来特徴量が失敗しました。30秒後に再試行します ($attempt/3)..." Yellow; Start-Sleep -Seconds 30 }
    }
 
+   Step-Opt '6h0 LLM相場レジーム・気象概況診断' {Run-Python '6h0 LLM相場レジーム・気象概況診断' (Join-Path $Learning 'llm_market_regime_advisor.py') @('--date',$Day1.ToString('yyyy-MM-dd'))}
+
    if($oka){Step-Opt '6i エリア別DAY1予測(新ブレンド)' {Run-Python '6i エリア別DAY1予測(新ブレンド)' (Join-Path $Learning 'predict_area_day1_recon.py') @('--mode','predict','--date',$Day1.ToString('yyyy-MM-dd'))}}else{Log "WARN エリア別予測を省略(将来の特徴量が作れませんでした)" Yellow}
 
    if($oka -and ($ApplyAreaReplace -or !$SkipAreaReplace)){[void](Step-Opt '6k エリア別DAY1を新ブレンドに置換' {Run-Python '6k エリア別DAY1を新ブレンドに置換' (Join-Path $Learning 'replace_area_day1.py')})}
