@@ -1,0 +1,7 @@
+{
+  "status": "SKIPPED_NO_API_KEY",
+  "target_date": "2026-12-16",
+  "created_at": "2026-12-15T10:06:50.591146+09:00",
+  "note": "GEMINI_API_KEY 未設定のため LLM レジーム補正をスキップし、標準予測モード(乗数=1.0, オフセット=0.0)で続行します。",
+  "areas": {}
+}
