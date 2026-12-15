@@ -37,7 +37,7 @@ jobs:
         shell: pwsh
         run: |
           python -m pip install --upgrade pip
-          pip install numpy pandas pyarrow scikit-learn lightgbm requests urllib3 jpholiday openpyxl truststore "google-genai>=3.8.0" pydantic
+          pip install numpy pandas pyarrow scikit-learn lightgbm catboost requests urllib3 jpholiday openpyxl truststore "google-genai>=3.8.0" pydantic
           pip install "torch==2.10.0+cpu" chronos-forecasting --extra-index-url https://download.pytorch.org/whl/cpu
 
       - name: "Map virtual P drive and restore data bundle from Release"
