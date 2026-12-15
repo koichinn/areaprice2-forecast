@@ -1,7 +1,81 @@
 {
-  "status": "SKIPPED_NO_API_KEY",
+  "status": "OK",
   "target_date": "2026-12-16",
-  "created_at": "2026-12-15T10:06:50.591146+09:00",
-  "note": "GEMINI_API_KEY 未設定のため LLM レジーム補正をスキップし、標準予測モード(乗数=1.0, オフセット=0.0)で続行します。",
-  "areas": {}
+  "created_at": "2026-12-15T10:31:18.020226+09:00",
+  "model_used": "gemini-4-hydrogen",
+  "market_summary_ja": "全国的に高気圧や気圧の谷・寒気の影響を受ける冬型の曇天・一部晴天分布で大雪警報級の異常気象はないが、東京エリアで供給力前日比-1538MWの急減とエリア予備率5.4%への低下、中国エリアで直近5日連続の負方向予測残差が継続している。",
+  "areas": {
+    "hokkaido": {
+      "regime_type": "normal",
+      "drift_k_multiplier": 1.0,
+      "daytime_offset_yen": 0.0,
+      "peak_offset_yen": 0.0,
+      "confidence": 0.4,
+      "reason_ja": "16日は晴れ時々曇りで新たな降雪はなく(積雪33.8cm・降雪0cm)、供給力は前日比+75MW・需要は-168MWと改善傾向で直近残差も-0.81円と軽微なため通常運用。"
+    },
+    "tohoku": {
+      "regime_type": "normal",
+      "drift_k_multiplier": 1.0,
+      "daytime_offset_yen": 0.0,
+      "peak_offset_yen": 0.0,
+      "confidence": 0.4,
+      "reason_ja": "高気圧に覆われ晴れ主体、積雪0cm、エリア予備率10.2%・広域予備率8.9%と需給安定。直近残差も日替わりで明確な持続バイアスや異常シグナルなし。"
+    },
+    "tokyo": {
+      "regime_type": "supply_outage_tight",
+      "drift_k_multiplier": 1.0,
+      "daytime_offset_yen": 0.0,
+      "peak_offset_yen": 0.7,
+      "confidence": 0.78,
+      "reason_ja": "OCCTO供給力が前日比-1538MWと大幅減少しエリア最小予備率が5.4%まで低下、加えて曇天により日射量-111W/m2・気温-0.7℃低下が重なるため夕方ピーク帯に小幅な上振れ補正を設定。"
+    },
+    "chubu": {
+      "regime_type": "normal",
+      "drift_k_multiplier": 1.0,
+      "daytime_offset_yen": 0.0,
+      "peak_offset_yen": 0.0,
+      "confidence": 0.4,
+      "reason_ja": "16日はおおむね晴れで日射+76W/m2、供給力+112MW・予備率7.3%(広域8.7%)と安定しており、前日残差も+0.28円と小さいため通常運用。"
+    },
+    "hokuriku": {
+      "regime_type": "normal",
+      "drift_k_multiplier": 1.0,
+      "daytime_offset_yen": 0.0,
+      "peak_offset_yen": 0.0,
+      "confidence": 0.4,
+      "reason_ja": "曇り夕方晴れで積雪0cm、エリア予備率17.3%と十分であり、前日残差(+1.67円)も通常誤差範囲内のため特別補正は不要。"
+    },
+    "kansai": {
+      "regime_type": "normal",
+      "drift_k_multiplier": 1.0,
+      "daytime_offset_yen": 0.0,
+      "peak_offset_yen": 0.0,
+      "confidence": 0.4,
+      "reason_ja": "おおむね曇りで日射+56W/m2、供給力+84MW・エリア予備率8.9%と安定し、前日残差(+1.67円)も過大なスパイクではないため通常運用。"
+    },
+    "chugoku": {
+      "regime_type": "persistent_shift",
+      "drift_k_multiplier": 1.15,
+      "daytime_offset_yen": 0.0,
+      "peak_offset_yen": 0.0,
+      "confidence": 0.72,
+      "reason_ja": "直近5日連続で中央値-1.73円〜-6.09円の負方向残差(過大予測)が継続し、対象日も供給力+283MW増・エリア予備率10.1%と緩和基調が続くためドリフト追随を強化。"
+    },
+    "shikoku": {
+      "regime_type": "normal",
+      "drift_k_multiplier": 1.0,
+      "daytime_offset_yen": 0.0,
+      "peak_offset_yen": 0.0,
+      "confidence": 0.4,
+      "reason_ja": "曇天ながら気温・日射の前日差が小さく、供給力+30MW・エリア予備率14.4%と安定し前日残差(-0.73円)も軽微なため通常運用。"
+    },
+    "kyushu": {
+      "regime_type": "normal",
+      "drift_k_multiplier": 1.0,
+      "daytime_offset_yen": 0.0,
+      "peak_offset_yen": 0.0,
+      "confidence": 0.4,
+      "reason_ja": "直近5日は負方向残差が続くものの13日(-1.28円)や15日(-1.07円)は小幅で、16日は曇り夕方雨で日射が前日比-214W/m2と大きく気象条件が変化するため保守的に通常運用。"
+    }
+  }
 }
