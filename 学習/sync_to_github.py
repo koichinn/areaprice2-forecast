@@ -31,6 +31,8 @@ DEFAULT_SYNC_FILES = [
     "学習/predict_area_day1_recon.py",
     "学習/predict_tokyo_day1_v4.py",
     "学習/predict_tokyo_day1_v4_fast.py",
+    "学習/tsfm_snow_enhancer.py",
+    "学習/llm_market_regime_advisor.py",
     "学習/build_fast_eval_cache_tokyo_day1.py",
     "学習/fast_tune_tokyo_day1.py",
     "学習/tokyo_day1_v4_calib.json",
