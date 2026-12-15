@@ -83,6 +83,9 @@ def collect_files() -> list[Path]:
                 continue
             if any(part in EXCLUDE_DIR_NAMES for part in p.relative_to(ROOT).parts):
                 continue
+            lname = p.name.lower()
+            if lname.startswith(".") or "api_key" in lname or "token" in lname:
+                continue
             if p.suffix.lower() in CODE_EXTS:
                 if p.stat().st_size <= 10 * 1024 * 1024:
                     selected.add(p)
