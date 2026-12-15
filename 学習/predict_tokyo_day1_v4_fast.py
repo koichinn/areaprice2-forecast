@@ -182,7 +182,17 @@ def predict_tokyo_day1_fast(day: pd.Timestamp, p_sys: np.ndarray, model_pkg: dic
     is_sat = (is_day == 1) & (fc_bwd_free <= 200.0)
     pred_final = np.where(is_sat, 0.40 * v4_hgb + 0.60 * pure_direct, pred_final)
 
-    # 水準ドリフト補正 (predict_tokyo_day1_v4.py と完全一致 + 履歴更新)
+    # 時系列基盤モデル (Chronos-Bolt w=0.08) ブレンド (ドリフト前の生予測に統合し履歴の一貫性を維持)
+    ch_used = False
+    try:
+        import tsfm_snow_enhancer as TSE
+        pred_final, ch_used = TSE.blend_with_chronos("tokyo", day, pred_final)
+        if ch_used:
+            print(f"  [TSFM] 東京 Chronos-Bolt (w={TSE.CHRONOS_BLEND_W['tokyo']:.2f}) ブレンド適用")
+    except Exception as e_ts:
+        print(f"  [TSFM Info] 東京 Chronos-Bolt スキップ: {e_ts}")
+
+    # 水準ドリフト補正 + LLM相場レジーム診断補正 (predict_tokyo_day1_v4.py と完全一致 + 履歴更新)
     pred_raw = pred_final.copy()
     drift_bias = 0.0
     try:
@@ -191,8 +201,25 @@ def predict_tokyo_day1_fast(day: pd.Timestamp, p_sys: np.ndarray, model_pkg: dic
         drift_bias = PTV4.compute_drift_bias(actual, day)
     except Exception as e:
         print(f"  [Drift Warning] ドリフト補正をスキップ: {e}")
-    pred_final = np.clip(pred_raw + PTV4.DRIFT_K * drift_bias, 0.01, None)
-    print(f"  [Drift] 東京水準ドリフト補正: bias={drift_bias:+.3f} 円 x k={PTV4.DRIFT_K} -> {PTV4.DRIFT_K * drift_bias:+.3f} 円")
+
+    k_mult = 1.0
+    tok_adv = None
+    try:
+        import llm_market_regime_advisor as LRA
+        tok_adv = LRA.load_llm_regime_advice_for_day(day).get("tokyo")
+        if tok_adv:
+            k_mult = float(np.clip(tok_adv.get("drift_k_multiplier", 1.0), 0.25, 1.30))
+    except Exception:
+        LRA = None  # type: ignore
+
+    eff_k = PTV4.DRIFT_K * k_mult
+    drift_adj_val = float(np.clip(eff_k * drift_bias, -2.8, 2.8))
+    pred_final = pred_raw + drift_adj_val
+    llm_off_mean = 0.0
+    if tok_adv and LRA is not None:
+        pred_final, llm_off_mean = LRA.apply_llm_slot_offsets(pred_final, idx, tok_adv)
+    pred_final = np.clip(pred_final, 0.01, None)
+    print(f"  [Drift] 東京水準ドリフト補正: bias={drift_bias:+.3f} 円 x k={eff_k:.3f}(mult={k_mult:.2f}) -> {drift_adj_val:+.3f} 円 (LLM_off={llm_off_mean:+.3f})")
     PTV4.update_pred_history(idx, pred_raw)
 
     res_df = pd.DataFrame({
@@ -206,9 +233,9 @@ def predict_tokyo_day1_fast(day: pd.Timestamp, p_sys: np.ndarray, model_pkg: dic
         "system_pred": p_sys,
         "premium_pred": pred_final - p_sys,
         "anchor_lag1d": l1_lag,
-        "model_used": "v4_tokyo_grand_ensemble(fast_inference_bit_exact)",
+        "model_used": "v4_tokyo_grand_ensemble(fast_inference_bit_exact)" + ("+Chronos08" if ch_used else ""),
         "pred_raw_before_drift": pred_raw,
-        "drift_adjust": PTV4.DRIFT_K * drift_bias,
+        "drift_adjust": drift_adj_val + llm_off_mean,
         "forecast_created_at": datetime.now().astimezone().isoformat(),
         "train_rows": n_train,
     })
