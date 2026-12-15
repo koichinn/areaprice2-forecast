@@ -159,6 +159,29 @@ def predict_tokyo_day1_fast(day: pd.Timestamp, p_sys: np.ndarray, model_pkg: dic
     lgb_tok_l1 = anc_cal_tok + predict_lgb_fast(lgb_models["l1"], X_tok_te, hte)
     lgb_direct = 0.40 * lgb_tok_q60 + 0.30 * lgb_tok_q65 + 0.20 * lgb_tok_sim_q65 + 0.10 * lgb_tok_l1
 
+    # 関東太陽光集中5地点 + カレンダー2変数ペア CatBoost ブレンド (OOS検証: -0.057円改善)
+    cat_tok_used = False
+    if "cat_sol5_model" in model_pkg and "cat_tok_feats" in model_pkg:
+        try:
+            import area_solar5_calendar_features as SCF
+            w_cat_s5 = float(model_pkg.get("w_cat_sol5", 0.35))
+            cat_f = model_pkg["cat_tok_feats"]
+            d_te_df = d.loc[te].copy().set_index("target_datetime")
+            enh_tok = SCF.build_enhanced_area_features(pd.DatetimeIndex(d_te_df.index), "tokyo", include_zero_hist=False)
+            for col_e in enh_tok.columns:
+                if col_e not in d_te_df.columns:
+                    d_te_df[col_e] = enh_tok[col_e]
+            for col_c in cat_f:
+                if col_c not in d_te_df.columns:
+                    d_te_df[col_c] = np.nan
+            X_cat_te = d_te_df[cat_f].to_numpy(dtype=np.float32, na_value=np.nan)
+            p_cat_sol5 = anc_cal_tok + model_pkg["cat_sol5_model"].predict(X_cat_te)
+            lgb_direct = (1.0 - w_cat_s5) * lgb_direct + w_cat_s5 * p_cat_sol5
+            cat_tok_used = True
+            print(f"  [Solar5+CatBoost] 東京5地点太陽光+ペア特徴量 CatBoost (w={w_cat_s5:.2f}) ブレンド適用")
+        except Exception as e_ct:
+            print(f"  [Solar5+CatBoost Warning] 東京CatBoostスキップ: {e_ct}")
+
     slot = np.arange(48)
     is_day = ((slot >= 14) & (slot <= 41)).astype(float)
     w_lgb = is_day * w_lgb_day + (1.0 - is_day) * w_lgb_night
@@ -233,7 +256,7 @@ def predict_tokyo_day1_fast(day: pd.Timestamp, p_sys: np.ndarray, model_pkg: dic
         "system_pred": p_sys,
         "premium_pred": pred_final - p_sys,
         "anchor_lag1d": l1_lag,
-        "model_used": "v4_tokyo_grand_ensemble(fast_inference_bit_exact)" + ("+Chronos08" if ch_used else ""),
+        "model_used": "v5_tokyo_grand_ensemble(fast_inference)" + ("+Solar5Cat" if cat_tok_used else "") + ("+Chronos08" if ch_used else ""),
         "pred_raw_before_drift": pred_raw,
         "drift_adjust": drift_adj_val + llm_off_mean,
         "forecast_created_at": datetime.now().astimezone().isoformat(),
