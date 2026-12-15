@@ -164,6 +164,8 @@ try{
 
  Run-Python '4a 未来気象＆直近履歴更新' (Join-Path $Database '天気9エリア\update_weather_forecast_9area_30min.py')
 
+ try{Run-Python '4b 太陽光集中5地点気象更新' (Join-Path $Learning 'area_solar5_calendar_features.py') @('--update')}catch{Log "WARN 太陽光5地点気象更新失敗（既存マスターで続行）: $($_.Exception.Message)" Yellow}
+
  Run-Python '2 過去統合データ再生成' (Join-Path $Learning 'integrate_past_data.py')
 
  $Past=Join-Path $Database '統合データ\past_integrated_9area_30min.parquet'
