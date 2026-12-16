@@ -293,6 +293,27 @@ def main() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     OUTPUT.write_text(html, encoding="utf-8")
     (OUT_DIR / ".nojekyll").write_text("", encoding="utf-8")
+    (OUT_DIR / "googlecc7e900e7aa18398.html").write_text(
+        "google-site-verification: googlecc7e900e7aa18398.html\n",
+        encoding="utf-8",
+    )
+    (OUT_DIR / "robots.txt").write_text(
+        "User-agent: *\nAllow: /\nSitemap: https://jepx-spot-forecast.pages.dev/sitemap.xml\n",
+        encoding="utf-8",
+    )
+    today_jst = datetime.now(JST).strftime("%Y-%m-%d")
+    (OUT_DIR / "sitemap.xml").write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        "  <url>\n"
+        "    <loc>https://jepx-spot-forecast.pages.dev/</loc>\n"
+        f"    <lastmod>{today_jst}</lastmod>\n"
+        "    <changefreq>daily</changefreq>\n"
+        "    <priority>1.0</priority>\n"
+        "  </url>\n"
+        "</urlset>\n",
+        encoding="utf-8",
+    )
 
     size_kb = OUTPUT.stat().st_size / 1024.0
     print(
