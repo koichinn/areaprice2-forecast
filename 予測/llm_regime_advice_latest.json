@@ -1,25 +1,25 @@
 {
   "status": "OK",
-  "target_date": "2026-12-17",
-  "created_at": "2026-12-16T08:34:46.661231+09:00",
-  "model_used": "gemini-4-hydrogen",
-  "market_summary_ja": "低気圧と前線の影響で全国的に曇りや雨の天気となり日射量は減少傾向だが、気温は北海道や西日本で前日比上昇し警報級の寒波や大雪はない。OCCTO供給力に-800MW以上の急減や連系線枯渇は見られない一方、東北では直近3日連続の正の残差、中国・九州では大幅な負の残差が継続している。",
+  "target_date": "2026-12-18",
+  "created_at": "2026-12-16T16:20:21.065058+09:00",
+  "model_used": "gemini-3.5-flash-lite",
+  "market_summary_ja": "対象日(2026-12-18)のJEPXスポット市場は、全体的に通常の気象・需給条件の範囲内で推移しており、システム全体の予測値も安定しています。北海道エリアでは積雪深が26cmと一定の積雪があるものの、前日の予測残差が一過性の動きを示しており翌日への過度なドリフト引きずりを防ぐために係数を調整します。その他のエリアについても特段の広域警報級の大雪や致命的な電源脱落等は見当たらないため、ベースの機械学習モデルの精度を信頼し標準的な設定としています。",
   "areas": {
     "hokkaido": {
-      "regime_type": "normal",
-      "drift_k_multiplier": 1.0,
-      "daytime_offset_yen": 0.0,
-      "peak_offset_yen": 0.0,
-      "confidence": 0.4,
-      "reason_ja": "積雪深30.4cm・気温-6.1℃だが前日比+3.2℃上昇し警報級の大雪はない。供給力急減もなく残差も日ごとに不規則なため標準モデルを維持する。"
-    },
-    "tohoku": {
-      "regime_type": "persistent_shift",
-      "drift_k_multiplier": 1.15,
+      "regime_type": "isolated_spike_yesterday",
+      "drift_k_multiplier": 0.5,
       "daytime_offset_yen": 0.0,
       "peak_offset_yen": 0.0,
       "confidence": 0.7,
-      "reason_ja": "直近3日連続で+1.7円以上の正の残差が継続し、対象日も日射大幅減(-202W/m2)と供給力減(-361MW)で上振れ環境が続くためドリフト補正を強化する。"
+      "reason_ja": "直近の残差に前日のスパイク的変動が見られるため、標準EWMAドリフトの過度な引きずりを抑制する。"
+    },
+    "tohoku": {
+      "regime_type": "persistent_shift",
+      "drift_k_multiplier": 1.1,
+      "daytime_offset_yen": 0.0,
+      "peak_offset_yen": 0.0,
+      "confidence": 0.6,
+      "reason_ja": "直近数日間プラス圏の残差が継続しているため、ドリフト係数を微増させて追従性を高める。"
     },
     "tokyo": {
       "regime_type": "normal",
@@ -27,7 +27,7 @@
       "daytime_offset_yen": 0.0,
       "peak_offset_yen": 0.0,
       "confidence": 0.4,
-      "reason_ja": "曇りや雨で日射減・需要増(+1066MW)ながら供給力増(+513MW)で広域予備率6.2%を確保。直近残差も縮小傾向にあり通常範囲と判断する。"
+      "reason_ja": "特段の異常シグナルは確認されず、通常通りの機械学習予測で十分な精度が確保できる。"
     },
     "chubu": {
       "regime_type": "normal",
@@ -35,7 +35,7 @@
       "daytime_offset_yen": 0.0,
       "peak_offset_yen": 0.0,
       "confidence": 0.4,
-      "reason_ja": "前日残差は小さく(-0.51/-0.32円)、需給バランス・連系線空容量ともに安定しているため標準予測を維持する。"
+      "reason_ja": "気象条件および直近の残差推移に大きな偏りはなく、通常レジームとして扱う。"
     },
     "hokuriku": {
       "regime_type": "normal",
@@ -43,7 +43,7 @@
       "daytime_offset_yen": 0.0,
       "peak_offset_yen": 0.0,
       "confidence": 0.4,
-      "reason_ja": "気温上昇(+2.0℃)に伴い需要減(-208MW)で予備率8.1%を確保。直近残差は上下に振れており明確なレジーム変化はない。"
+      "reason_ja": "前日までの残差のブレは許容範囲内であり、追加のオフセットは不要である。"
     },
     "kansai": {
       "regime_type": "normal",
@@ -51,15 +51,15 @@
       "daytime_offset_yen": 0.0,
       "peak_offset_yen": 0.0,
       "confidence": 0.4,
-      "reason_ja": "気温上昇(+1.9℃)と需要大幅減(-1060MW)で予備率9.0%と余裕があり、直近残差の方向性も一定しないため通常扱いとする。"
+      "reason_ja": "系統および気象環境に特異な変動要因は認められず、通常設定を維持する。"
     },
     "chugoku": {
       "regime_type": "persistent_shift",
-      "drift_k_multiplier": 1.2,
+      "drift_k_multiplier": 1.15,
       "daytime_offset_yen": 0.0,
       "peak_offset_yen": 0.0,
-      "confidence": 0.8,
-      "reason_ja": "直近5日間連続で負の残差が続き、特に直近3日は-1.7円以下(最大-6.09円)と下振れが顕著。気温上昇(+2.5℃)と予備率13.2%の軟調環境が継続するためドリフト補正を強化する。"
+      "confidence": 0.65,
+      "reason_ja": "連日マイナス方向への残差が継続しているため、ドリフト係数を小幅に強めて適正化を図る。"
     },
     "shikoku": {
       "regime_type": "normal",
@@ -67,15 +67,15 @@
       "daytime_offset_yen": 0.0,
       "peak_offset_yen": 0.0,
       "confidence": 0.4,
-      "reason_ja": "直近残差に負の傾向は見られるが12/15は-0.73/-1.10円にとどまり3日連続の強いシフト条件を満たさないため保守的に通常モデルを維持する。"
+      "reason_ja": "大きなトレンドの偏りはなく、モデル標準の挙動で対応可能である。"
     },
     "kyushu": {
       "regime_type": "persistent_shift",
-      "drift_k_multiplier": 1.2,
+      "drift_k_multiplier": 1.15,
       "daytime_offset_yen": 0.0,
       "peak_offset_yen": 0.0,
-      "confidence": 0.8,
-      "reason_ja": "直近5日連続で負の残差が続き直近3日の平均誤差も-1.5円以下(-4.90/-1.57/-5.25円)。供給力+918MW増・予備率23.9%・気温+2.0℃と需給緩和が続くためドリフト補正を強める。"
+      "confidence": 0.65,
+      "reason_ja": "直近数日間マイナス方向の残差が続いているため、ドリフト係数を引き上げて残差を補正する。"
     }
   }
 }
