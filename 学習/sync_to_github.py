@@ -51,6 +51,8 @@ DEFAULT_SYNC_FILES = [
     "学習/run_daily_forecast_occto_v4.ps1",
     "学習/retrain_and_update_models.ps1",
     "学習/build_cloud_package.py",
+    "web/build_public_dashboard.py",
+    "web/public_dashboard_template.html",
     "仕様/クラウド自動実行_設定手順書.md",
 ]
 
