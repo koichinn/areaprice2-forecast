@@ -1,0 +1,684 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline';">
+<meta name="referrer" content="no-referrer">
+<title>JEPXスポット価格予測</title>
+<style>
+:root{
+  --bg:#f1f5f9;
+  --card:#ffffff;
+  --text:#0f172a;
+  --muted:#64748b;
+  --line:#e2e8f0;
+  --blue:#2563eb;
+  --blue-soft:#eff6ff;
+  --navy-1:#0f172a;
+  --navy-2:#1e3a5f;
+  --shadow:0 4px 20px rgba(15,23,42,.06);
+}
+*{box-sizing:border-box}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--text);
+  font-family:"Segoe UI","Hiragino Kaku Gothic ProN","Yu Gothic UI",Meiryo,sans-serif;
+  line-height:1.5;
+  -webkit-font-smoothing:antialiased;
+}
+header{
+  background:linear-gradient(135deg,var(--navy-1) 0%,var(--navy-2) 100%);
+  color:#fff;
+  padding:24px 28px 20px;
+  border-bottom:1px solid rgba(255,255,255,.08);
+}
+.header-inner{
+  max-width:1360px;
+  margin:0 auto;
+  display:flex;
+  justify-content:space-between;
+  align-items:flex-end;
+  gap:20px;
+  flex-wrap:wrap;
+}
+.eyebrow{
+  display:inline-block;
+  font-size:11px;
+  font-weight:700;
+  letter-spacing:.12em;
+  color:#93c5fd;
+  background:rgba(37,99,235,.22);
+  border:1px solid rgba(147,197,253,.3);
+  padding:3px 9px;
+  border-radius:999px;
+  margin-bottom:8px;
+}
+h1{
+  margin:0 0 6px;
+  font-size:26px;
+  font-weight:800;
+  letter-spacing:-.01em;
+}
+.header-desc{
+  margin:0;
+  font-size:13.5px;
+  color:#cbd5e1;
+}
+.header-meta{
+  display:flex;
+  flex-direction:column;
+  align-items:flex-end;
+  gap:6px;
+}
+.meta-pill{
+  background:rgba(255,255,255,.1);
+  border:1px solid rgba(255,255,255,.16);
+  color:#e2e8f0;
+  font-size:12px;
+  padding:6px 12px;
+  border-radius:10px;
+  white-space:nowrap;
+}
+.meta-pill strong{color:#fff}
+main{
+  max-width:1360px;
+  margin:0 auto;
+  padding:20px 24px 36px;
+}
+.area-bar{
+  background:var(--card);
+  border-radius:14px;
+  padding:10px 12px;
+  box-shadow:var(--shadow);
+  border:1px solid var(--line);
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  flex-wrap:wrap;
+  margin-bottom:16px;
+}
+.area-label{
+  font-size:12px;
+  font-weight:700;
+  color:var(--muted);
+  padding-left:4px;
+  white-space:nowrap;
+}
+.area-pills{
+  display:flex;
+  gap:6px;
+  flex-wrap:wrap;
+  flex:1;
+}
+.area-btn{
+  appearance:none;
+  border:1px solid var(--line);
+  background:#f8fafc;
+  color:#334155;
+  font-size:13px;
+  font-weight:700;
+  padding:7px 13px;
+  border-radius:9px;
+  cursor:pointer;
+  transition:all .15s ease;
+}
+.area-btn:hover{
+  background:#e2e8f0;
+  color:#0f172a;
+}
+.area-btn.on{
+  background:var(--blue);
+  border-color:var(--blue);
+  color:#fff;
+  box-shadow:0 2px 8px rgba(37,99,235,.28);
+}
+.kpis{
+  display:grid;
+  grid-template-columns:repeat(4,1fr);
+  gap:12px;
+  margin-bottom:16px;
+}
+.card{
+  background:var(--card);
+  border-radius:14px;
+  padding:16px 18px;
+  box-shadow:var(--shadow);
+  border:1px solid var(--line);
+}
+.kpi-title{
+  font-size:12px;
+  font-weight:700;
+  color:var(--muted);
+  margin-bottom:4px;
+}
+.kpi-val{
+  font-size:24px;
+  font-weight:800;
+  color:var(--text);
+  letter-spacing:-.02em;
+}
+.kpi-sub{
+  font-size:11px;
+  color:#94a3b8;
+  margin-top:2px;
+}
+.grid{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:16px;
+}
+.wide{grid-column:1/-1}
+.card-head{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:12px;
+  flex-wrap:wrap;
+  margin-bottom:10px;
+}
+.card-head h2{
+  margin:0;
+  font-size:16px;
+  font-weight:800;
+  color:var(--text);
+}
+.unit{
+  font-size:11.5px;
+  font-weight:500;
+  color:var(--muted);
+  margin-left:6px;
+}
+.legend{
+  display:flex;
+  align-items:center;
+  gap:14px;
+  flex-wrap:wrap;
+  font-size:12px;
+  color:#334155;
+  font-weight:600;
+}
+.leg-item{
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+}
+.leg-line{
+  width:18px;
+  height:3px;
+  border-radius:2px;
+  display:inline-block;
+}
+.leg-zone{
+  width:14px;
+  height:12px;
+  border-radius:3px;
+  background:#dbeafe;
+  border:1px dashed #3b82f6;
+  display:inline-block;
+}
+.chart-wrap{
+  position:relative;
+  width:100%;
+}
+canvas{
+  width:100%;
+  height:370px;
+  display:block;
+}
+.sub-canvas{
+  height:280px;
+}
+.tooltip{
+  position:absolute;
+  pointer-events:none;
+  display:none;
+  background:rgba(15,23,42,.94);
+  color:#fff;
+  padding:8px 11px;
+  border-radius:9px;
+  font-size:12px;
+  line-height:1.5;
+  box-shadow:0 8px 24px rgba(0,0,0,.22);
+  z-index:10;
+  white-space:nowrap;
+}
+.info-box{
+  margin-top:16px;
+  background:#f8fafc;
+  border:1px solid var(--line);
+  border-radius:12px;
+  padding:14px 18px;
+  font-size:12.5px;
+  color:#475569;
+}
+.info-box strong{color:#1e293b}
+footer{
+  max-width:1360px;
+  margin:0 auto;
+  padding:0 24px 28px;
+  font-size:11.5px;
+  color:#94a3b8;
+  text-align:center;
+}
+@media(max-width:960px){
+  header{padding:18px 16px}
+  main{padding:14px 14px 28px}
+  .header-meta{align-items:flex-start}
+  .kpis{grid-template-columns:repeat(2,1fr)}
+  .grid{grid-template-columns:1fr}
+  .wide{grid-column:auto}
+  canvas{height:300px}
+  .sub-canvas{height:240px}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="header-inner">
+    <div>
+      <div class="eyebrow">JEPX SPOT MARKET FORECAST</div>
+      <h1>JEPXスポット価格予測</h1>
+      <p class="header-desc">毎日 8:30 ごろ自動更新 ｜ 直近7日間の予測・実績比較と翌日の予測価格（30分コマ別）を表示しています</p>
+    </div>
+    <div class="header-meta">
+      <div class="meta-pill" id="periodBadge">対象期間: -</div>
+      <div class="meta-pill" id="updatedBadge">最終更新: -</div>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section class="area-bar" aria-label="表示エリア選択">
+    <span class="area-label">表示エリア</span>
+    <div id="areaPills" class="area-pills"></div>
+  </section>
+
+  <section id="kpis" class="kpis" aria-label="精度サマリー"></section>
+
+  <section class="grid">
+    <article class="card wide">
+      <div class="card-head">
+        <h2 id="mainChartTitle">予測・実績 ＋ 翌日予測<span class="unit">円/kWh（30分コマ別）</span></h2>
+        <div class="legend">
+          <span class="leg-item"><span class="leg-line" style="background:#2563eb"></span>予測</span>
+          <span class="leg-item"><span class="leg-line" style="background:#0f172a"></span>実績</span>
+          <span class="leg-item"><span class="leg-zone"></span>翌日予測のみ</span>
+        </div>
+      </div>
+      <div class="chart-wrap">
+        <canvas id="mainChart"></canvas>
+        <div id="tooltip" class="tooltip"></div>
+      </div>
+    </article>
+
+    <article class="card">
+      <div class="card-head">
+        <h2>日別 MAE<span class="unit">円/kWh</span></h2>
+      </div>
+      <canvas id="maeChart" class="sub-canvas"></canvas>
+    </article>
+
+    <article class="card">
+      <div class="card-head">
+        <h2>日別 Bias（予測 − 実績）<span class="unit">円/kWh</span></h2>
+      </div>
+      <canvas id="biasChart" class="sub-canvas"></canvas>
+    </article>
+  </section>
+
+  <section class="info-box">
+    <strong>このページについて：</strong>
+    JEPXスポット市場の30分コマ別価格（システムプライスおよび全国9エリア）について、直近7日間の実績確定値と事前予測値（各対象日の前日までに計算された最新予測）の比較、ならびに翌日の予測価格を表示しています。毎日8:30ごろに最新データへ自動更新されます。掲載数値は参考情報であり、将来の市場価格を保証するものではありません。
+  </section>
+</main>
+
+<footer>
+  JEPXスポット価格予測（公開用サマリー）
+</footer>
+
+<script>
+const P = __PAYLOAD__;
+const AREA_ORDER = ['system','hokkaido','tohoku','tokyo','chubu','hokuriku','kansai','chugoku','shikoku','kyushu'];
+const AREA_NAMES = {
+  system:'システム',hokkaido:'北海道',tohoku:'東北',tokyo:'東京',chubu:'中部',
+  hokuriku:'北陸',kansai:'関西',chugoku:'中国',shikoku:'四国',kyushu:'九州'
+};
+const AREA_COLORS = {
+  system:'#1e293b',hokkaido:'#0284c7',tohoku:'#0d9488',tokyo:'#e11d48',chubu:'#ea580c',
+  hokuriku:'#16a34a',kansai:'#9333ea',chugoku:'#ca8a04',shikoku:'#059669',kyushu:'#d97706'
+};
+
+let currentArea = AREA_ORDER.find(a => P.areas && P.areas[a]) || 'system';
+const $ = s => document.querySelector(s);
+
+function ok(x){ return typeof x === 'number' && isFinite(x); }
+function fmt(x, d=2){ return ok(x) ? x.toLocaleString('ja-JP', {minimumFractionDigits:d, maximumFractionDigits:d}) : '-'; }
+function slotToTime(slot){
+  const m = (slot - 1) * 30;
+  const hh = String(Math.floor(m / 60)).padStart(2, '0');
+  const mm = String(m % 60).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
+function niceScale(rawMin, rawMax, targetTicks=5){
+  if(!isFinite(rawMin) || !isFinite(rawMax)) return {min:0, max:10, step:2, ticks:[0,2,4,6,8,10]};
+  if(rawMin === rawMax){
+    const pad = Math.abs(rawMin) * 0.1 || 1;
+    rawMin -= pad; rawMax += pad;
+  }
+  const range = rawMax - rawMin;
+  const roughStep = range / Math.max(2, targetTicks - 1);
+  const mag = Math.pow(10, Math.floor(Math.log10(roughStep)));
+  const norm = roughStep / mag;
+  let niceNorm = 10;
+  if(norm <= 1) niceNorm = 1;
+  else if(norm <= 2) niceNorm = 2;
+  else if(norm <= 2.5) niceNorm = 2.5;
+  else if(norm <= 5) niceNorm = 5;
+  const step = niceNorm * mag;
+  const niceMin = Math.floor(rawMin / step) * step;
+  const niceMax = Math.ceil(rawMax / step) * step;
+  const ticks = [];
+  for(let v = niceMin; v <= niceMax + step * 1e-6; v += step){
+    ticks.push(Math.round(v * 1e6) / 1e6);
+  }
+  return {min:niceMin, max:niceMax, step, ticks};
+}
+
+function formatTick(v, step){
+  const dec = step < 0.1 ? 2 : (step < 1 ? 1 : 0);
+  return v.toFixed(dec);
+}
+
+function setupCanvas(cv){
+  const r = cv.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  cv.width = Math.max(300, Math.floor(r.width * dpr));
+  cv.height = Math.max(180, Math.floor(r.height * dpr));
+  const c = cv.getContext('2d');
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return {c, w:r.width, h:r.height};
+}
+
+function initHeader(){
+  const periodText = P.tomorrowDate
+    ? `${P.confirmedFrom} 〜 ${P.confirmedThrough}（＋翌日 ${P.tomorrowDate.slice(5)} 予測）`
+    : `${P.confirmedFrom} 〜 ${P.confirmedThrough}`;
+  $('#periodBadge').innerHTML = `対象期間: <strong>${periodText}</strong>`;
+  $('#updatedBadge').innerHTML = `最終更新: <strong>${P.updatedAt || '-'}</strong>`;
+}
+
+function renderAreaPills(){
+  const wrap = $('#areaPills');
+  const keys = AREA_ORDER.filter(a => P.areas && P.areas[a]);
+  wrap.innerHTML = keys.map(k =>
+    `<button type="button" class="area-btn ${k === currentArea ? 'on' : ''}" data-area="${k}">${AREA_NAMES[k] || k}</button>`
+  ).join('');
+  wrap.querySelectorAll('.area-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      currentArea = btn.dataset.area;
+      wrap.querySelectorAll('.area-btn').forEach(b => b.classList.toggle('on', b.dataset.area === currentArea));
+      renderAll();
+    });
+  });
+}
+
+let mainChartState = null;
+
+function renderKpis(confirmedRows){
+  const valid = confirmedRows.filter(r => ok(r[2]) && ok(r[3]));
+  const errs = valid.map(r => r[2] - r[3]);
+  const mae = errs.length ? errs.reduce((s,e)=>s+Math.abs(e),0)/errs.length : NaN;
+  const rmse = errs.length ? Math.sqrt(errs.reduce((s,e)=>s+e*e,0)/errs.length) : NaN;
+  const bias = errs.length ? errs.reduce((s,e)=>s+e,0)/errs.length : NaN;
+  const nz = valid.filter(r => r[3] > 0.05);
+  const mape = nz.length ? nz.reduce((s,r)=>s+Math.abs((r[2]-r[3])/r[3]),0)/nz.length*100 : NaN;
+
+  $('#kpis').innerHTML = [
+    ['MAE（平均絶対誤差）', `${fmt(mae)} 円`, '直近7日間の平均誤差幅'],
+    ['RMSE（二乗平均平方根誤差）', `${fmt(rmse)} 円`, '大きな外れを重視した指標'],
+    ['Bias（予測 − 実績）', `${ok(bias) ? (bias>=0?'+':'') + fmt(bias) : '-'} 円`, '＋は高め予測 / −は低め予測'],
+    ['MAPE（平均絶対誤差率）', ok(mape) ? `${fmt(mape,1)} %` : '-', '実績に対する相対誤差']
+  ].map(([k,v,sub]) => `
+    <div class="card">
+      <div class="kpi-title">${k}</div>
+      <div class="kpi-val">${v}</div>
+      <div class="kpi-sub">${sub}</div>
+    </div>
+  `).join('');
+}
+
+function renderMainChart(rows){
+  const cv = $('#mainChart');
+  const {c, w, h} = setupCanvas(cv);
+  const areaName = AREA_NAMES[currentArea] || currentArea;
+  $('#mainChartTitle').innerHTML = `${areaName}：予測・実績 ＋ 翌日予測<span class="unit">円/kWh（30分コマ別）</span>`;
+
+  if(!rows.length){
+    c.fillStyle = '#64748b';
+    c.font = '14px sans-serif';
+    c.fillText('表示データがありません', 30, 60);
+    mainChartState = null;
+    return;
+  }
+
+  const p = {l:54, r:18, t:28, b:30};
+  const pw = w - p.l - p.r;
+  const ph = h - p.t - p.b;
+
+  const vals = rows.flatMap(r => [r[2], r[3]]).filter(ok);
+  const rawMin = vals.length ? Math.min(0, ...vals) : 0;
+  const rawMax = vals.length ? Math.max(...vals) : 20;
+  const sc = niceScale(rawMin, rawMax, 6);
+  const y = v => p.t + ph - ((v - sc.min) / (sc.max - sc.min || 1)) * ph;
+  const x = i => p.l + (i / Math.max(1, rows.length - 1)) * pw;
+
+  c.clearRect(0, 0, w, h);
+
+  // Day backgrounds
+  const dayStarts = [];
+  rows.forEach((r, i) => {
+    if(i === 0 || r[0] !== rows[i-1][0]) dayStarts.push({date:r[0], idx:i});
+  });
+
+  dayStarts.forEach((ds, k) => {
+    const nextIdx = k + 1 < dayStarts.length ? dayStarts[k+1].idx : rows.length;
+    const x1 = x(ds.idx);
+    const x2 = k + 1 < dayStarts.length ? x(nextIdx) : p.l + pw;
+    const isTomorrow = P.tomorrowDate && ds.date === P.tomorrowDate;
+
+    c.fillStyle = isTomorrow ? 'rgba(219, 234, 254, 0.65)' : (k % 2 === 0 ? 'rgba(241, 245, 249, 0.7)' : 'rgba(255, 255, 255, 0.5)');
+    c.fillRect(x1, p.t, x2 - x1, ph);
+
+    if(k > 0){
+      c.save();
+      c.strokeStyle = isTomorrow ? '#3b82f6' : '#cbd5e1';
+      c.lineWidth = isTomorrow ? 1.5 : 1;
+      c.setLineDash([4, 4]);
+      c.beginPath();
+      c.moveTo(x1, p.t);
+      c.lineTo(x1, p.t + ph);
+      c.stroke();
+      c.restore();
+    }
+
+    // X-axis date label
+    c.fillStyle = isTomorrow ? '#1d4ed8' : '#475569';
+    c.font = isTomorrow ? 'bold 11px sans-serif' : '11px sans-serif';
+    c.textAlign = 'center';
+    const midX = (x1 + x2) / 2;
+    c.fillText(isTomorrow ? `${ds.date.slice(5)} (明日)` : ds.date.slice(5), midX, h - 9);
+
+    if(isTomorrow){
+      c.fillStyle = '#1d4ed8';
+      c.font = 'bold 11px sans-serif';
+      c.fillText('翌日予測のみ', midX, p.t + 14);
+    }
+  });
+
+  // Horizontal gridlines & Y ticks
+  sc.ticks.forEach(v => {
+    const yy = y(v);
+    c.strokeStyle = v === 0 ? '#94a3b8' : '#e2e8f0';
+    c.lineWidth = v === 0 ? 1.2 : 1;
+    c.beginPath();
+    c.moveTo(p.l, yy);
+    c.lineTo(p.l + pw, yy);
+    c.stroke();
+    c.fillStyle = '#64748b';
+    c.font = '11px sans-serif';
+    c.textAlign = 'right';
+    c.fillText(formatTick(v, sc.step), p.l - 8, yy + 4);
+  });
+
+  // Draw line helper
+  function drawLine(idxVal, color, width){
+    c.strokeStyle = color;
+    c.lineWidth = width;
+    c.lineJoin = 'round';
+    c.beginPath();
+    let started = false;
+    rows.forEach((r, i) => {
+      const v = r[idxVal];
+      if(!ok(v)){ started = false; return; }
+      const xx = x(i), yy = y(v);
+      if(!started){ c.moveTo(xx, yy); started = true; }
+      else c.lineTo(xx, yy);
+    });
+    c.stroke();
+  }
+
+  // Actual first, then Forecast on top
+  drawLine(3, '#0f172a', 2);
+  drawLine(2, '#2563eb', 2.2);
+
+  mainChartState = {rows, p, pw, ph, x, y};
+}
+
+function renderDailyBars(confirmedRows){
+  const byDate = {};
+  confirmedRows.forEach(r => {
+    if(!ok(r[2]) || !ok(r[3])) return;
+    if(!byDate[r[0]]) byDate[r[0]] = [];
+    byDate[r[0]].push(r[2] - r[3]);
+  });
+  const dates = Object.keys(byDate).sort();
+  const maes = dates.map(d => {
+    const arr = byDate[d];
+    return [d.slice(5), arr.reduce((s,e)=>s+Math.abs(e),0)/arr.length];
+  });
+  const biases = dates.map(d => {
+    const arr = byDate[d];
+    return [d.slice(5), arr.reduce((s,e)=>s+e,0)/arr.length];
+  });
+
+  drawBars('maeChart', maes, false);
+  drawBars('biasChart', biases, true);
+}
+
+function drawBars(id, items, signed){
+  const cv = document.getElementById(id);
+  const {c, w, h} = setupCanvas(cv);
+  c.clearRect(0, 0, w, h);
+  if(!items.length){
+    c.fillStyle = '#64748b'; c.font = '13px sans-serif';
+    c.fillText('データなし', 24, 48);
+    return;
+  }
+  const p = {l:48, r:14, t:22, b:28};
+  const pw = w - p.l - p.r;
+  const ph = h - p.t - p.b;
+  const vals = items.map(x => x[1]);
+  const rawMin = signed ? Math.min(0, ...vals) : 0;
+  const rawMax = signed ? Math.max(0, ...vals) : Math.max(1, ...vals);
+  const sc = niceScale(rawMin, rawMax, 5);
+  const y = v => p.t + ph - ((v - sc.min) / (sc.max - sc.min || 1)) * ph;
+  const y0 = y(0);
+
+  sc.ticks.forEach(v => {
+    const yy = y(v);
+    c.strokeStyle = v === 0 ? '#64748b' : '#e2e8f0';
+    c.lineWidth = v === 0 ? 1.2 : 1;
+    c.beginPath(); c.moveTo(p.l, yy); c.lineTo(p.l + pw, yy); c.stroke();
+    c.fillStyle = '#64748b'; c.font = '11px sans-serif'; c.textAlign = 'right';
+    c.fillText(formatTick(v, sc.step), p.l - 7, yy + 4);
+  });
+
+  const barStep = pw / items.length;
+  const bw = Math.min(44, barStep * 0.58);
+  const areaCol = AREA_COLORS[currentArea] || '#2563eb';
+
+  items.forEach(([label, v], i) => {
+    const cx = p.l + barStep * (i + 0.5);
+    const bx = cx - bw / 2;
+    const yy = y(v);
+    const top = Math.min(yy, y0);
+    const bh = Math.max(2, Math.abs(yy - y0));
+
+    c.fillStyle = signed ? (v >= 0 ? '#2563eb' : '#e11d48') : areaCol;
+    c.beginPath();
+    c.roundRect ? c.roundRect(bx, top, bw, bh, 4) : c.rect(bx, top, bw, bh);
+    c.fill();
+
+    c.fillStyle = '#334155';
+    c.font = 'bold 11px sans-serif';
+    c.textAlign = 'center';
+    c.fillText(v.toFixed(2), cx, v >= 0 ? top - 5 : top + bh + 12);
+
+    c.fillStyle = '#475569';
+    c.font = '11px sans-serif';
+    c.fillText(label, cx, h - 8);
+  });
+}
+
+function attachHover(){
+  const cv = $('#mainChart');
+  const tip = $('#tooltip');
+  cv.addEventListener('mousemove', ev => {
+    if(!mainChartState){ tip.style.display = 'none'; return; }
+    const rect = cv.getBoundingClientRect();
+    const mx = ev.clientX - rect.left;
+    const {rows, p, pw} = mainChartState;
+    if(mx < p.l || mx > p.l + pw){ tip.style.display = 'none'; return; }
+    const idx = Math.max(0, Math.min(rows.length - 1, Math.round(((mx - p.l) / pw) * (rows.length - 1))));
+    const r = rows[idx];
+    const [d, slot, pred, act] = r;
+    const isTom = P.tomorrowDate && d === P.tomorrowDate;
+    let html = `<div><strong>${d} ${slotToTime(slot)}</strong>${isTom ? ' (翌日予測)' : ''}</div>`;
+    html += `<div>予測: <strong>${fmt(pred)}</strong> 円/kWh</div>`;
+    if(!isTom){
+      html += `<div>実績: <strong>${fmt(act)}</strong> 円/kWh</div>`;
+      if(ok(pred) && ok(act)){
+        const err = pred - act;
+        html += `<div>誤差: <strong>${err>=0?'+':''}${fmt(err)}</strong> 円</div>`;
+      }
+    }
+    tip.innerHTML = html;
+    tip.style.display = 'block';
+    const tx = Math.min(rect.width - 175, Math.max(8, mx + 12));
+    const ty = Math.max(8, ev.clientY - rect.top - 58);
+    tip.style.left = tx + 'px';
+    tip.style.top = ty + 'px';
+  });
+  cv.addEventListener('mouseleave', () => { tip.style.display = 'none'; });
+}
+
+function renderAll(){
+  const rows = (P.areas && P.areas[currentArea]) ? P.areas[currentArea] : [];
+  const confirmedRows = rows.filter(r => !P.tomorrowDate || r[0] <= P.confirmedThrough);
+  renderKpis(confirmedRows);
+  renderMainChart(rows);
+  renderDailyBars(confirmedRows);
+}
+
+initHeader();
+renderAreaPills();
+renderAll();
+attachHover();
+window.addEventListener('resize', renderAll);
+</script>
+</body>
+</html>
