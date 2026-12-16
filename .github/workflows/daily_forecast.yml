@@ -175,6 +175,18 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python web/build_public_dashboard.py
 
+      - name: "Ensure Cloudflare Pages project exists"
+        if: success() && env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
+        continue-on-error: true
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages project create jepx-spot-forecast --production-branch=main
+
       - name: "Deploy public dashboard to Cloudflare Pages"
         if: success() && env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
         env:
@@ -184,7 +196,7 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy web/public_dashboard --project-name=jepx-spot-forecast
+          command: pages deploy web/public_dashboard --project-name=jepx-spot-forecast --commit-dirty=true
 
       - name: "Upload forecast outputs as GitHub Artifact"
         if: always()
