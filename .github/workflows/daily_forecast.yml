@@ -169,6 +169,19 @@ jobs:
             Write-Host "No changes to commit."
           }
 
+      - name: "Build public dashboard"
+        if: success()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python web/build_public_dashboard.py
+
+      - name: "Deploy public dashboard to GitHub Pages"
+        if: success()
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./web/public_dashboard
+
       - name: "Upload forecast outputs as GitHub Artifact"
         if: always()
         uses: actions/upload-artifact@v4
