@@ -122,7 +122,7 @@ def parse_jepx_actuals(raw: pd.DataFrame) -> pd.DataFrame:
     return pd.concat(frames, ignore_index=True).dropna(subset=["target_date", "slot", "actual_price_yen_kwh"])
 
 
-def fetch_recent_github_forecasts(max_commits: int = 12) -> list[pd.DataFrame]:
+def fetch_recent_github_forecasts(max_commits: int = 40, lookback_days: int = 16) -> list[pd.DataFrame]:
     tok = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or ""
     tok_file = ROOT / ".github_token.txt"
     if not tok and tok_file.exists():
@@ -141,11 +141,20 @@ def fetch_recent_github_forecasts(max_commits: int = 12) -> list[pd.DataFrame]:
         print(f"WARN: GitHub commits fetch failed: {exc}")
         return []
 
+    cutoff_utc = datetime.now(timezone.utc) - timedelta(days=lookback_days)
     out = []
     for c in commits:
         sha = c.get("sha")
         if not sha:
             continue
+        c_date_str = ((c.get("commit") or {}).get("committer") or {}).get("date")
+        if c_date_str:
+            try:
+                c_dt = datetime.fromisoformat(c_date_str.replace("Z", "+00:00"))
+                if c_dt < cutoff_utc:
+                    break
+            except Exception:
+                pass
         raw_url = f"https://raw.githubusercontent.com/{repo}/{sha}/%E4%BA%88%E6%B8%AC/forecast_day1_to_day7_latest.csv"
         try:
             req2 = urllib.request.Request(raw_url, headers={"Authorization": f"token {tok}"})
@@ -180,7 +189,7 @@ def load_data() -> tuple[pd.DataFrame, pd.DataFrame]:
 
     if not ACCURACY_CSV.is_file():
         # CI / standalone mode: fetch recent GitHub forecast commits + JEPX actuals
-        forecast_parts.extend(fetch_recent_github_forecasts(max_commits=12))
+        forecast_parts.extend(fetch_recent_github_forecasts(max_commits=40, lookback_days=16))
         now_jst = datetime.now(JST)
         fy = now_jst.year if now_jst.month >= 4 else now_jst.year - 1
         try:
