@@ -373,9 +373,9 @@ def predict(a):
         TSE = _TSE
         ch_batch = TSE.batch_predict_chronos_48([x for x in AREAS if x != "tokyo"], day)
         if ch_batch:
-            print(f">> Chronos-Bolt (amazon/chronos-bolt-small) ゼロショット予測を一括生成しました ({len(ch_batch)}/8エリア)")
+            print(f">> Chronos-2 (Cov+XL+Univ) 10系列予測を一括取得しました ({len(ch_batch)}/8エリア)")
     except Exception as e_ts:
-        print(f"WARN Chronos-Bolt 一括推論スキップ: {e_ts}")
+        print(f"WARN Chronos-2 一括推論スキップ: {e_ts}")
 
     llm_advice_map: dict[str, dict] = {}
     LRA = None
