@@ -825,12 +825,13 @@ def predict(a):
     ch_used = False
     try:
         import tsfm_snow_enhancer as TSE
+        w_eff = TSE.compute_regime_blend_weight("system", day, pred)
         pred, ch_used = TSE.blend_with_chronos("system", day, pred)
         if ch_used:
             pred = np.clip(pred, 0.01, None)
-            print(f"  [TSFM] Chronos-Bolt (w={TSE.CHRONOS_BLEND_W['system']:.2f}) ブレンド適用完了")
+            print(f"  [TSFM] Chronos-2 (Cov+XL+Univ, w_dyn={w_eff:.2f}) ブレンド適用完了")
     except Exception as e_ts:
-        print(f"  [TSFM Info] Chronos-Bolt スキップ: {e_ts}")
+        print(f"  [TSFM Info] Chronos-2 スキップ: {e_ts}")
 
     now = datetime.now().astimezone().isoformat()
     mdl = ("v4_sub2_super+OCCTO5" if use else "v4_sub2_super(OCCTOなし)") + ("+Chronos08" if ch_used else "")
