@@ -205,15 +205,16 @@ def predict_tokyo_day1_fast(day: pd.Timestamp, p_sys: np.ndarray, model_pkg: dic
     is_sat = (is_day == 1) & (fc_bwd_free <= 200.0)
     pred_final = np.where(is_sat, 0.40 * v4_hgb + 0.60 * pure_direct, pred_final)
 
-    # 時系列基盤モデル (Chronos-Bolt w=0.08) ブレンド (ドリフト前の生予測に統合し履歴の一貫性を維持)
+    # 時系列基盤モデル (Chronos-2 Cov+XL+Univ 動的ブレンド) (ドリフト前の生予測に統合し履歴の一貫性を維持)
     ch_used = False
     try:
         import tsfm_snow_enhancer as TSE
+        w_eff = TSE.compute_regime_blend_weight("tokyo", day, pred_final)
         pred_final, ch_used = TSE.blend_with_chronos("tokyo", day, pred_final)
         if ch_used:
-            print(f"  [TSFM] 東京 Chronos-Bolt (w={TSE.CHRONOS_BLEND_W['tokyo']:.2f}) ブレンド適用")
+            print(f"  [TSFM] 東京 Chronos-2 (Cov+XL+Univ, w_dyn={w_eff:.2f}) ブレンド適用")
     except Exception as e_ts:
-        print(f"  [TSFM Info] 東京 Chronos-Bolt スキップ: {e_ts}")
+        print(f"  [TSFM Info] 東京 Chronos-2 スキップ: {e_ts}")
 
     # 水準ドリフト補正 + LLM相場レジーム診断補正 (predict_tokyo_day1_v4.py と完全一致 + 履歴更新)
     pred_raw = pred_final.copy()
