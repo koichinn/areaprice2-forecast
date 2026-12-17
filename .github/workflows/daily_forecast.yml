@@ -27,11 +27,14 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: "Cache HuggingFace Chronos-Bolt weights"
+      - name: "Cache HuggingFace Chronos-2 weights"
         uses: actions/cache@v4
         with:
           path: ~/.cache/huggingface/hub
-          key: hf-chronos-bolt-small-v1
+          key: hf-chronos2-v2
+          restore-keys: |
+            hf-chronos2-
+            hf-chronos-
 
       - name: "Install Python dependencies"
         shell: pwsh
