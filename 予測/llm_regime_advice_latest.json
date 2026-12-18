@@ -1,25 +1,25 @@
 {
   "status": "OK",
-  "target_date": "2026-12-19",
-  "created_at": "2026-12-18T08:31:57.432345+09:00",
+  "target_date": "2026-12-20",
+  "created_at": "2026-12-19T08:35:35.381839+09:00",
   "model_used": "gemini-3.5-flash-lite",
-  "market_summary_ja": "2026年12月19日は全国的に冬型の気圧配置または気圧の谷の影響を受け、気温が低下し、東北地方などで前日に大きな負の残差（一過性スパイクの反動）が観測されたものの、対象日は概ね平穏な気象・需給バランスであるため大半のエリアで通常レジメンを適用します。",
+  "market_summary_ja": "対象日(DAY1: 2026-12-20)は日曜日で、東日本や西日本を中心に気圧の谷や前線の影響で曇りや雨が予想され、太陽光発電の出力低下や直近残差に一時的な変動が見られるエリアがある。多くのエリアは通常日水準で推移するが、一部前日の残差の引きずりや需給逼迫シグナルを反映してモデルを微調整する。",
   "areas": {
     "hokkaido": {
+      "regime_type": "normal",
+      "drift_k_multiplier": 1.0,
+      "daytime_offset_yen": 0.0,
+      "peak_offset_yen": 0.0,
+      "confidence": 0.4,
+      "reason_ja": "強い冬型の気圧配置が続くが、直近残差は安定しており特段の大きな乖離リスクは見られないため通常運転とする。"
+    },
+    "tohoku": {
       "regime_type": "isolated_spike_yesterday",
       "drift_k_multiplier": 0.5,
       "daytime_offset_yen": 0.0,
       "peak_offset_yen": 0.0,
-      "confidence": 0.8,
-      "reason_ja": "前日12月18日に一時的な下振れ（平均残差-2.86円）が観測されたため、翌日へのドリフト過剰影響を防ぐために係数を下方修正。"
-    },
-    "tohoku": {
-      "regime_type": "isolated_spike_yesterday",
-      "drift_k_multiplier": 0.4,
-      "daytime_offset_yen": 0.0,
-      "peak_offset_yen": 0.0,
-      "confidence": 0.85,
-      "reason_ja": "前日12月18日に顕著な負の残差（平均残差-7.28円）の一過性スパイクが発生したため、EWMAドリフトを大きく減衰させる。"
+      "confidence": 0.75,
+      "reason_ja": "前日12月18日に大きめの負残差が生じたものの翌19日には収束しており、一過性のスパイクの引きずりを防ぐためEWMAドリフトを減衰する。"
     },
     "tokyo": {
       "regime_type": "normal",
@@ -27,7 +27,7 @@
       "daytime_offset_yen": 0.0,
       "peak_offset_yen": 0.0,
       "confidence": 0.4,
-      "reason_ja": "直近の残差推移は安定しており、特段の異常シグナルや強い供給ひっ迫要因がないため標準モデルを維持。"
+      "reason_ja": "前日比の供給力・需要の変動はあるものの、直近残差は概ね許容範囲内であり通常レジemsを適用する。"
     },
     "chubu": {
       "regime_type": "normal",
@@ -35,31 +35,31 @@
       "daytime_offset_yen": 0.0,
       "peak_offset_yen": 0.0,
       "confidence": 0.4,
-      "reason_ja": "直近残差は小幅な変動に留まっており、気象・需給ともに大きな乖離要因がないため通常設定。"
+      "reason_ja": "天気は下り坂であるが直近の残差推移に顕著な偏りはなく、標準モデルの予測をそのまま信頼する。"
     },
     "hokuriku": {
-      "regime_type": "normal",
-      "drift_k_multiplier": 1.0,
+      "regime_type": "isolated_spike_yesterday",
+      "drift_k_multiplier": 0.4,
       "daytime_offset_yen": 0.0,
       "peak_offset_yen": 0.0,
-      "confidence": 0.4,
-      "reason_ja": "北陸地方は曇りや時々雨の予報だが、残差推移に継続的な偏りは見られないため通常レジームとする。"
+      "confidence": 0.8,
+      "reason_ja": "12月19日に一過性の非常に大きな負残差が観測されたため、翌日への過剰なドリフトを防止すべく係数を引き下げる。"
     },
     "kansai": {
-      "regime_type": "normal",
-      "drift_k_multiplier": 1.0,
+      "regime_type": "isolated_spike_yesterday",
+      "drift_k_multiplier": 0.4,
       "daytime_offset_yen": 0.0,
       "peak_offset_yen": 0.0,
-      "confidence": 0.4,
-      "reason_ja": "直近の残差は平穏範囲内であり、明確な異常トレンドや複合的な外部要因がないため補正なし。"
+      "confidence": 0.8,
+      "reason_ja": "北陸と同様に19日に大幅な負残差が発生したが一過性と判断し、EWMAの過剰反応を抑制する。"
     },
     "chugoku": {
-      "regime_type": "normal",
-      "drift_k_multiplier": 1.0,
+      "regime_type": "persistent_shift",
+      "drift_k_multiplier": 1.15,
       "daytime_offset_yen": 0.0,
       "peak_offset_yen": 0.0,
-      "confidence": 0.4,
-      "reason_ja": "数日間の残差に多少のブレはあるものの、対象日へ直接持続する強いシフトシグナルではないため通常値。"
+      "confidence": 0.7,
+      "reason_ja": "直近数日間マイナス方向の残差が継続的に発生しており、同方向への傾向が続くためドリフト係数を微増強する。"
     },
     "shikoku": {
       "regime_type": "normal",
@@ -67,15 +67,15 @@
       "daytime_offset_yen": 0.0,
       "peak_offset_yen": 0.0,
       "confidence": 0.4,
-      "reason_ja": "直近残差の平均値・中央値ともに許容範囲内であり、特別なリスク要因は確認されない。"
+      "reason_ja": "概ね安定した残差推移を示しており、特段のレジーム変更の必要性はない。"
     },
     "kyushu": {
-      "regime_type": "normal",
-      "drift_k_multiplier": 1.0,
+      "regime_type": "persistent_shift",
+      "drift_k_multiplier": 1.1,
       "daytime_offset_yen": 0.0,
       "peak_offset_yen": 0.0,
-      "confidence": 0.4,
-      "reason_ja": "前日までの残差縮小傾向から、対象日は概ね機械学習モデルの予測水準に収束すると判断し通常設定とする。"
+      "confidence": 0.65,
+      "reason_ja": "連日マイナス方向の残差傾向が確認されるため、継続性を考慮してドリフト乗数をやや高めに設定する。"
     }
   }
 }
