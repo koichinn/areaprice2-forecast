@@ -46,7 +46,18 @@ def _fast_matrix(df: pd.DataFrame, cols: list[str]) -> np.ndarray:
     return arr
 
 
-def train_lgb_blocks(Xtr, htr, ytr, objective="mae", alpha=0.65, n_est=180, lr=0.045, leaf=31, seed=42):
+def compute_recency_sample_weights(timestamps, ref_day: pd.Timestamp) -> np.ndarray:
+    """直近相場（厳寒朝ピーク・継続分断レジーム）を重視しつつ過去冬期も保持するサンプル重みを返す。"""
+    ts = pd.DatetimeIndex(pd.to_datetime(timestamps))
+    age_days = np.maximum(0.0, (pd.Timestamp(ref_day) - ts).total_seconds().to_numpy(float) / 86400.0)
+    w = 0.40 + 0.60 * np.exp(-age_days / 180.0)
+    w = np.where(age_days <= 35.0, w * 1.35, w)
+    w = np.where((age_days <= 45.0) & (ts.hour.to_numpy() <= 8), w * 1.15, w)
+    w = w / float(np.mean(w))
+    return w.astype(np.float32)
+
+
+def train_lgb_blocks(Xtr, htr, ytr, objective="mae", alpha=0.65, n_est=180, lr=0.045, leaf=31, seed=42, sample_weight=None):
     """5物理ブロックごとの LightGBM モデル辞書を学習して返す"""
     valid = np.isfinite(ytr)
     block_models = {}
@@ -68,14 +79,17 @@ def train_lgb_blocks(Xtr, htr, ytr, objective="mae", alpha=0.65, n_est=180, lr=0
                 random_state=seed,
                 verbose=-1
             )
-            mdl.fit(Xtr[m], ytr[m])
+            if sample_weight is not None:
+                mdl.fit(Xtr[m], ytr[m], sample_weight=sample_weight[m])
+            else:
+                mdl.fit(Xtr[m], ytr[m])
             block_models[b_idx] = mdl
         else:
             block_models[b_idx] = float(np.nanmedian(ytr[valid]))
     return block_models
 
 
-def train_catboost_price(Xtr: np.ndarray, ytr: np.ndarray, seed: int = 42) -> CatBoostRegressor:
+def train_catboost_price(Xtr: np.ndarray, ytr: np.ndarray, seed: int = 42, sample_weight=None) -> CatBoostRegressor:
     valid = np.isfinite(ytr)
     mdl = CatBoostRegressor(
         loss_function="Huber:delta=2.5",
@@ -89,7 +103,10 @@ def train_catboost_price(Xtr: np.ndarray, ytr: np.ndarray, seed: int = 42) -> Ca
         thread_count=4,
         verbose=False,
     )
-    mdl.fit(Xtr[valid], ytr[valid])
+    if sample_weight is not None:
+        mdl.fit(Xtr[valid], ytr[valid], sample_weight=sample_weight[valid])
+    else:
+        mdl.fit(Xtr[valid], ytr[valid])
     return mdl
 
 
@@ -149,7 +166,7 @@ def export_8area_models():
             w_cat = float(PAR.CAT_PRICE_WEIGHT.get(ar, 0.0)) if use_sol_cat else 0.0
             A, acol, ca, P, pcol, cp = PAR.prep(ar, include_solar5_calpair=use_sol_cat)
 
-            lim = day - pd.Timedelta(days=2)
+            lim = day + pd.Timedelta(days=1)
             ya = A["target"].to_numpy(float)
             anchor_col = "anc_cal_area" if "anc_cal_area" in A.columns else acol
             alag = pd.to_numeric(A[anchor_col], errors="coerce").to_numpy(float)
@@ -165,6 +182,8 @@ def export_8area_models():
             htr_a = A.index.hour.to_numpy()[tr_a]
             htr_p = A.index.hour.to_numpy()[tr_p]
             res_a = ya[tr_a] - alag[tr_a]
+            sw_a = compute_recency_sample_weights(A.index[tr_a], day)
+            sw_p = compute_recency_sample_weights(A.index[tr_p], day)
 
             # 1. HGB (全体)
             m_a = HistGradientBoostingRegressor(
@@ -172,20 +191,20 @@ def export_8area_models():
                 max_leaf_nodes=HP.max_leaf_nodes, min_samples_leaf=HP.min_samples_leaf, l2_regularization=HP.l2,
                 early_stopping=True, validation_fraction=0.1, random_state=HP.random_state
             )
-            m_a.fit(aX[tr_a], res_a)
+            m_a.fit(aX[tr_a], res_a, sample_weight=sw_a)
 
             m_p = HistGradientBoostingRegressor(
                 loss="absolute_error", max_iter=HP.max_iter, learning_rate=HP.learning_rate,
                 max_leaf_nodes=HP.max_leaf_nodes, min_samples_leaf=HP.min_samples_leaf, l2_regularization=HP.l2,
                 early_stopping=True, validation_fraction=0.1, random_state=HP.random_state
             )
-            m_p.fit(pX[tr_p], yp[tr_p])
+            m_p.fit(pX[tr_p], yp[tr_p], sample_weight=sw_p)
 
             # 2. LightGBM 5物理ブロック (MAE & q65)
-            lgb_dir_mae = train_lgb_blocks(aX[tr_a], htr_a, res_a, objective="mae", seed=42)
-            lgb_dir_q65 = train_lgb_blocks(aX[tr_a], htr_a, res_a, objective="quantile", alpha=0.65, seed=42)
-            lgb_prem_mae = train_lgb_blocks(pX[tr_p], htr_p, yp[tr_p], objective="mae", seed=42)
-            lgb_prem_q65 = train_lgb_blocks(pX[tr_p], htr_p, yp[tr_p], objective="quantile", alpha=0.65, seed=42)
+            lgb_dir_mae = train_lgb_blocks(aX[tr_a], htr_a, res_a, objective="mae", seed=42, sample_weight=sw_a)
+            lgb_dir_q65 = train_lgb_blocks(aX[tr_a], htr_a, res_a, objective="quantile", alpha=0.65, seed=42, sample_weight=sw_a)
+            lgb_prem_mae = train_lgb_blocks(pX[tr_p], htr_p, yp[tr_p], objective="mae", seed=42, sample_weight=sw_p)
+            lgb_prem_q65 = train_lgb_blocks(pX[tr_p], htr_p, yp[tr_p], objective="quantile", alpha=0.65, seed=42, sample_weight=sw_p)
 
             entry = {
                 "direct_model": m_a,
@@ -201,6 +220,8 @@ def export_8area_models():
                 "anchor_type": "anc_cal" if ar in PAR.CAL_ANCHOR_AREAS else "lag1d",
                 "blend_w": PAR.AREA_BLEND_W.get(ar, 0.5),
                 "trained_at": day.strftime("%Y-%m-%d"),
+                "recency_weighted": True,
+                "train_max_dt": str(A.index[tr_a].max()),
                 "n_direct": int(tr_a.sum()),
                 "n_premium": int(tr_p.sum()),
                 "version": "v5_grand_ensemble_solar5_cat_zero",
@@ -208,8 +229,8 @@ def export_8area_models():
 
             # 3. 検証済み6エリアの CatBoost 価格モデル統合
             if w_cat > 0.0:
-                entry["direct_cat"] = train_catboost_price(aX[tr_a], res_a, seed=42)
-                entry["premium_cat"] = train_catboost_price(pX[tr_p], yp[tr_p], seed=43)
+                entry["direct_cat"] = train_catboost_price(aX[tr_a], res_a, seed=42, sample_weight=sw_a)
+                entry["premium_cat"] = train_catboost_price(pX[tr_p], yp[tr_p], seed=43, sample_weight=sw_p)
 
             # 4. 条件付きゼロ価格 (0.01円/kWh) 分類モデル (Solar5 + CalPair + ZeroHist を入力)
             clf_kind = PAR.ZERO_PRICE_CLF_TYPE.get(ar)
@@ -241,7 +262,7 @@ def export_8area_models():
     print(f"[完了] 8エリア Grand Ensemble v5 モデル保存: {out_path.stat().st_size / (1024*1024):.2f} MB ({time.time() - t0:.1f}s)", flush=True)
 
 
-def _fit_hgb_blocks_dict(Xtr, htr, rtr, blocks, loss="absolute_error", quantile=None, iter_scale=0.35, leaf=31, lr=0.045, it=450, msl=35, seed=0):
+def _fit_hgb_blocks_dict(Xtr, htr, rtr, blocks, loss="absolute_error", quantile=None, iter_scale=0.35, leaf=31, lr=0.045, it=450, msl=35, seed=0, sample_weight=None):
     fitted = {}
     valid_tr = np.isfinite(rtr)
     covered = set()
@@ -249,17 +270,23 @@ def _fit_hgb_blocks_dict(Xtr, htr, rtr, blocks, loss="absolute_error", quantile=
         m = np.isin(htr, hs) & valid_tr
         if m.sum() > 400:
             mdl = B.mk_model(loss=loss, quantile=quantile, iter_scale=iter_scale, seed=seed, leaf=leaf, lr=lr, it=it, msl=msl)
-            mdl.fit(Xtr[m], rtr[m])
+            if sample_weight is not None:
+                mdl.fit(Xtr[m], rtr[m], sample_weight=sample_weight[m])
+            else:
+                mdl.fit(Xtr[m], rtr[m])
             fitted[tuple(hs)] = mdl
             covered.update(hs)
     if len(covered) < 24:
         mdl = B.mk_model(loss=loss, quantile=quantile, iter_scale=iter_scale, seed=seed, leaf=leaf, lr=lr, it=it, msl=msl)
-        mdl.fit(Xtr[valid_tr], rtr[valid_tr])
+        if sample_weight is not None:
+            mdl.fit(Xtr[valid_tr], rtr[valid_tr], sample_weight=sample_weight[valid_tr])
+        else:
+            mdl.fit(Xtr[valid_tr], rtr[valid_tr])
         fitted["all"] = mdl
     return fitted
 
 
-def _fit_tokyo_lgb_dict(Xtr, htr, rtr, blocks, objective="mae", alpha=0.5, n_est=180, lr=0.045, leaf=31, seed=42):
+def _fit_tokyo_lgb_dict(Xtr, htr, rtr, blocks, objective="mae", alpha=0.5, n_est=180, lr=0.045, leaf=31, seed=42, sample_weight=None):
     fitted = {}
     valid_tr = np.isfinite(rtr)
     for hs in blocks:
@@ -280,7 +307,10 @@ def _fit_tokyo_lgb_dict(Xtr, htr, rtr, blocks, objective="mae", alpha=0.5, n_est
                 random_state=seed,
                 verbose=-1,
             )
-            mdl.fit(Xtr[m], rtr[m])
+            if sample_weight is not None:
+                mdl.fit(Xtr[m], rtr[m], sample_weight=sample_weight[m])
+            else:
+                mdl.fit(Xtr[m], rtr[m])
             fitted[tuple(hs)] = mdl
     return fitted
 
@@ -353,38 +383,41 @@ def export_tokyo_models(iter_scale: float = 0.35):
     DAY_SPLIT = [B.DAY, [h for h in range(24) if h not in B.DAY]]
     WIDE_SPLIT = [B.WIDE, [h for h in range(24) if h not in B.WIDE]]
 
-    print(f"  東京 HGB (20系統) + LightGBM (4系統) + 5地点太陽光CatBoost 学習中 (n_train={int(tr.sum()):,})...", flush=True)
+    ref_day = pd.Timestamp.today().normalize()
+    sw_tok = compute_recency_sample_weights(t[tr], ref_day)
+
+    print(f"  東京 HGB (20系統) + LightGBM (4系統) + 5地点太陽光CatBoost 学習中 (n_train={int(tr.sum()):,}, recency_weighted=True)...", flush=True)
     hgb_models = {
-        "pred_tok_cal_day": _fit_hgb_blocks_dict(X_tok, htr, res_tok_cal[tr], DAY_SPLIT, iter_scale=iter_scale, seed=10),
-        "pred_tok_cal_wide": _fit_hgb_blocks_dict(X_tok, htr, res_tok_cal[tr], WIDE_SPLIT, iter_scale=iter_scale, seed=11),
-        "pred_tok_cal_wide_deep": _fit_hgb_blocks_dict(X_tok, htr, res_tok_cal[tr], WIDE_SPLIT, iter_scale=iter_scale, leaf=47, lr=0.035, it=520, msl=28, seed=12),
-        "pred_tok_cal_blk4": _fit_hgb_blocks_dict(X_tok, htr, res_tok_cal[tr], B.BLOCKS4, iter_scale=iter_scale, seed=13),
-        "pred_tok_cal_blk6": _fit_hgb_blocks_dict(X_tok, htr, res_tok_cal[tr], B.BLOCKS6, iter_scale=iter_scale, seed=14),
-        "pred_tok_cal_q65": _fit_hgb_blocks_dict(X_tok, htr, res_tok_cal[tr], WIDE_SPLIT, loss="quantile", quantile=0.65, iter_scale=iter_scale, seed=15),
-        "pred_tok_sim_wide": _fit_hgb_blocks_dict(X_tok, htr, res_tok_sim[tr], WIDE_SPLIT, iter_scale=iter_scale, seed=17),
-        "pred_tok_sim_blk6": _fit_hgb_blocks_dict(X_tok, htr, res_tok_sim[tr], B.BLOCKS6, iter_scale=iter_scale, seed=18),
-        "pred_tok_sim_q65": _fit_hgb_blocks_dict(X_tok, htr, res_tok_sim[tr], WIDE_SPLIT, loss="quantile", quantile=0.65, iter_scale=iter_scale, seed=19),
-        "pred_tok_lag1_wide": _fit_hgb_blocks_dict(X_tok, htr, res_tok_lag1[tr], WIDE_SPLIT, iter_scale=iter_scale, seed=20),
-        "pred_tok_lag1_blk6": _fit_hgb_blocks_dict(X_tok, htr, res_tok_lag1[tr], B.BLOCKS6, iter_scale=iter_scale, seed=21),
-        "pred_prem_cal_wide": _fit_hgb_blocks_dict(X_prem, htr, res_prem_cal[tr], WIDE_SPLIT, iter_scale=iter_scale, seed=30),
-        "pred_prem_cal_blk6": _fit_hgb_blocks_dict(X_prem, htr, res_prem_cal[tr], B.BLOCKS6, iter_scale=iter_scale, seed=31),
-        "pred_prem_cal_q65": _fit_hgb_blocks_dict(X_prem, htr, res_prem_cal[tr], WIDE_SPLIT, loss="quantile", quantile=0.65, iter_scale=iter_scale, seed=32),
-        "pred_z07_cal_wide": _fit_hgb_blocks_dict(X_prem, htr, res_z07_cal[tr], WIDE_SPLIT, iter_scale=iter_scale, seed=40),
-        "pred_z07_cal_blk6": _fit_hgb_blocks_dict(X_prem, htr, res_z07_cal[tr], B.BLOCKS6, iter_scale=iter_scale, seed=41),
-        "pred_z07_cal_q65": _fit_hgb_blocks_dict(X_prem, htr, res_z07_cal[tr], WIDE_SPLIT, loss="quantile", quantile=0.65, iter_scale=iter_scale, seed=42),
-        "pred_z07_sim_wide": _fit_hgb_blocks_dict(X_prem, htr, res_z07_sim[tr], WIDE_SPLIT, iter_scale=iter_scale, seed=43),
-        "pred_z07_sim_blk6": _fit_hgb_blocks_dict(X_prem, htr, res_z07_sim[tr], B.BLOCKS6, iter_scale=iter_scale, seed=44),
-        "pred_z07_sim_q65": _fit_hgb_blocks_dict(X_prem, htr, res_z07_sim[tr], WIDE_SPLIT, loss="quantile", quantile=0.65, iter_scale=iter_scale, seed=45),
+        "pred_tok_cal_day": _fit_hgb_blocks_dict(X_tok, htr, res_tok_cal[tr], DAY_SPLIT, iter_scale=iter_scale, seed=10, sample_weight=sw_tok),
+        "pred_tok_cal_wide": _fit_hgb_blocks_dict(X_tok, htr, res_tok_cal[tr], WIDE_SPLIT, iter_scale=iter_scale, seed=11, sample_weight=sw_tok),
+        "pred_tok_cal_wide_deep": _fit_hgb_blocks_dict(X_tok, htr, res_tok_cal[tr], WIDE_SPLIT, iter_scale=iter_scale, leaf=47, lr=0.035, it=520, msl=28, seed=12, sample_weight=sw_tok),
+        "pred_tok_cal_blk4": _fit_hgb_blocks_dict(X_tok, htr, res_tok_cal[tr], B.BLOCKS4, iter_scale=iter_scale, seed=13, sample_weight=sw_tok),
+        "pred_tok_cal_blk6": _fit_hgb_blocks_dict(X_tok, htr, res_tok_cal[tr], B.BLOCKS6, iter_scale=iter_scale, seed=14, sample_weight=sw_tok),
+        "pred_tok_cal_q65": _fit_hgb_blocks_dict(X_tok, htr, res_tok_cal[tr], WIDE_SPLIT, loss="quantile", quantile=0.65, iter_scale=iter_scale, seed=15, sample_weight=sw_tok),
+        "pred_tok_sim_wide": _fit_hgb_blocks_dict(X_tok, htr, res_tok_sim[tr], WIDE_SPLIT, iter_scale=iter_scale, seed=17, sample_weight=sw_tok),
+        "pred_tok_sim_blk6": _fit_hgb_blocks_dict(X_tok, htr, res_tok_sim[tr], B.BLOCKS6, iter_scale=iter_scale, seed=18, sample_weight=sw_tok),
+        "pred_tok_sim_q65": _fit_hgb_blocks_dict(X_tok, htr, res_tok_sim[tr], WIDE_SPLIT, loss="quantile", quantile=0.65, iter_scale=iter_scale, seed=19, sample_weight=sw_tok),
+        "pred_tok_lag1_wide": _fit_hgb_blocks_dict(X_tok, htr, res_tok_lag1[tr], WIDE_SPLIT, iter_scale=iter_scale, seed=20, sample_weight=sw_tok),
+        "pred_tok_lag1_blk6": _fit_hgb_blocks_dict(X_tok, htr, res_tok_lag1[tr], B.BLOCKS6, iter_scale=iter_scale, seed=21, sample_weight=sw_tok),
+        "pred_prem_cal_wide": _fit_hgb_blocks_dict(X_prem, htr, res_prem_cal[tr], WIDE_SPLIT, iter_scale=iter_scale, seed=30, sample_weight=sw_tok),
+        "pred_prem_cal_blk6": _fit_hgb_blocks_dict(X_prem, htr, res_prem_cal[tr], B.BLOCKS6, iter_scale=iter_scale, seed=31, sample_weight=sw_tok),
+        "pred_prem_cal_q65": _fit_hgb_blocks_dict(X_prem, htr, res_prem_cal[tr], WIDE_SPLIT, loss="quantile", quantile=0.65, iter_scale=iter_scale, seed=32, sample_weight=sw_tok),
+        "pred_z07_cal_wide": _fit_hgb_blocks_dict(X_prem, htr, res_z07_cal[tr], WIDE_SPLIT, iter_scale=iter_scale, seed=40, sample_weight=sw_tok),
+        "pred_z07_cal_blk6": _fit_hgb_blocks_dict(X_prem, htr, res_z07_cal[tr], B.BLOCKS6, iter_scale=iter_scale, seed=41, sample_weight=sw_tok),
+        "pred_z07_cal_q65": _fit_hgb_blocks_dict(X_prem, htr, res_z07_cal[tr], WIDE_SPLIT, loss="quantile", quantile=0.65, iter_scale=iter_scale, seed=42, sample_weight=sw_tok),
+        "pred_z07_sim_wide": _fit_hgb_blocks_dict(X_prem, htr, res_z07_sim[tr], WIDE_SPLIT, iter_scale=iter_scale, seed=43, sample_weight=sw_tok),
+        "pred_z07_sim_blk6": _fit_hgb_blocks_dict(X_prem, htr, res_z07_sim[tr], B.BLOCKS6, iter_scale=iter_scale, seed=44, sample_weight=sw_tok),
+        "pred_z07_sim_q65": _fit_hgb_blocks_dict(X_prem, htr, res_z07_sim[tr], WIDE_SPLIT, loss="quantile", quantile=0.65, iter_scale=iter_scale, seed=45, sample_weight=sw_tok),
     }
 
     lgb_models = {
-        "q60": _fit_tokyo_lgb_dict(X_tok, htr, res_tok_cal[tr], PTV4.BLOCKS_PHYSICAL, objective="quantile", alpha=0.60, seed=101),
-        "q65": _fit_tokyo_lgb_dict(X_tok, htr, res_tok_cal[tr], PTV4.BLOCKS_PHYSICAL, objective="quantile", alpha=0.65, seed=102),
-        "sim_q65": _fit_tokyo_lgb_dict(X_tok, htr, res_tok_sim[tr], PTV4.BLOCKS_PHYSICAL, objective="quantile", alpha=0.65, seed=103),
-        "l1": _fit_tokyo_lgb_dict(X_tok, htr, res_tok_cal[tr], PTV4.BLOCKS_PHYSICAL, objective="mae", alpha=0.50, seed=104),
+        "q60": _fit_tokyo_lgb_dict(X_tok, htr, res_tok_cal[tr], PTV4.BLOCKS_PHYSICAL, objective="quantile", alpha=0.60, seed=101, sample_weight=sw_tok),
+        "q65": _fit_tokyo_lgb_dict(X_tok, htr, res_tok_cal[tr], PTV4.BLOCKS_PHYSICAL, objective="quantile", alpha=0.65, seed=102, sample_weight=sw_tok),
+        "sim_q65": _fit_tokyo_lgb_dict(X_tok, htr, res_tok_sim[tr], PTV4.BLOCKS_PHYSICAL, objective="quantile", alpha=0.65, seed=103, sample_weight=sw_tok),
+        "l1": _fit_tokyo_lgb_dict(X_tok, htr, res_tok_cal[tr], PTV4.BLOCKS_PHYSICAL, objective="mae", alpha=0.50, seed=104, sample_weight=sw_tok),
     }
 
-    cat_sol5_model = train_catboost_price(X_cat_tok, res_tok_cal[tr], seed=201)
+    cat_sol5_model = train_catboost_price(X_cat_tok, res_tok_cal[tr], seed=201, sample_weight=sw_tok)
 
     tokyo_models = {
         "hgb_models": hgb_models,
@@ -400,7 +433,9 @@ def export_tokyo_models(iter_scale: float = 0.35):
         "w_lgb_night": w_lgb_night,
         "iter_scale": iter_scale,
         "n_train": int(tr.sum()),
-        "trained_at": pd.Timestamp.today().strftime("%Y-%m-%d"),
+        "trained_at": ref_day.strftime("%Y-%m-%d"),
+        "recency_weighted": True,
+        "train_max_dt": str(t[tr].max()),
         "version": "v5_tokyo_grand_ensemble_solar5_cat",
     }
     out_tokyo = MODELS_DIR / "tokyo_day1_v4_models.joblib"
