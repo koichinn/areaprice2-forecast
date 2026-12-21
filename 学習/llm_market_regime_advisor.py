@@ -458,19 +458,48 @@ SYSTEM_INSTRUCTION = """あなたは日本の卸電力市場（JEPXスポット�
 
 厳守ルール（保守的・高精度原則）:
 1. 既存の機械学習モデルは通常日で既に高精度（システムMAE約2.0円）です。明確な異常シグナルがないエリアは必ず `regime_type="normal"`, `drift_k_multiplier=1.0`, `daytime_offset_yen=0.0`, `peak_offset_yen=0.0`, `confidence=0.4` としてください（無理に補正を入れないこと）。
-2. `isolated_spike_yesterday`（重要）: 直近残差のうち「前日1日だけ」大きな正または負の残差が出ており、対象日(DAY1)は天候・供給力が平常に回復する場合は、標準EWMAドリフトが前日のスパイクを翌日に誤って引きずるのを防ぐため、`drift_k_multiplier` を `0.30〜0.65` に下げてください。
+2. `isolated_spike_yesterday`（重要）: 直近残差のうち「前日1日だけ」大きな正または負の残差が出ており、対象日(DAY1)は天候・供給力が平常に回復する場合は、標準EWMAドリフトが前日のスパイクを翌日に誤って引きずるのを防ぐため、`drift_k_multiplier` を `0.30〜0.65` に下げてください。ただし中部−関西連系線などの分断が複数日継続している場合や、直近残差が同方向に大きく偏っている場合は `isolated_spike_yesterday` と判定して `drift_k_multiplier` を下げてはならない。
 3. `persistent_shift`: 直近3日以上連続して同方向（例: 毎日 +1.5円以上 または 毎日 -1.5円以下）の残差が続き、対象日も同じ気象・需給環境が継続する場合は、`drift_k_multiplier` を `1.05〜1.25` に強めてください。
 4. 標準的な積雪深による昼帯太陽光パネル出力低下補正は機械学習側で既に組み込まれています。`daytime_offset_yen` や `peak_offset_yen` に非ゼロ値を入れるのは、気象庁概況での「大雪・猛吹雪・警報級寒波」や、OCCTOでの「前日比 -800MW以上の供給力急減（大型電源脱落）＋予備率低下」、または主要連系線の空容量枯渇など、決定的な複合要因があり `confidence >= 0.75` と判断できる場合のみに限定してください。
 5. 全9エリア（hokkaido, tohoku, tokyo, chubu, hokuriku, kansai, chugoku, shikoku, kyushu）をもれなく出力してください。"""
 
 
-def sanitize_report(report: MarketRegimeReport, day_str: str, model_used: str) -> dict[str, Any]:
-    """LLM出力に対して厳格な数値クリップと確信度ゲートを適用する。"""
+def sanitize_report(
+    report: MarketRegimeReport,
+    day_str: str,
+    model_used: str,
+    recent_residuals: dict[str, list[dict[str, Any]]] | None = None,
+) -> dict[str, Any]:
+    """LLM出力に対して厳格な数値クリップ・フォールバック安全制限・3日連続バイアス保護・確信度ゲートを適用する。"""
+    is_fallback = model_used != CANDIDATE_MODELS[0]
+    mult_min = 0.85 if is_fallback else DRIFT_MULT_MIN
+    mult_max = 1.15 if is_fallback else DRIFT_MULT_MAX
+    eff_conf_gate = 0.85 if is_fallback else CONFIDENCE_GATE
+
     areas_map: dict[str, dict[str, Any]] = {}
     for item in report.areas:
-        mult = float(np.clip(item.drift_k_multiplier, DRIFT_MULT_MIN, DRIFT_MULT_MAX))
+        mult = float(np.clip(item.drift_k_multiplier, mult_min, mult_max))
         conf = float(np.clip(item.confidence, 0.0, 1.0))
-        if conf >= CONFIDENCE_GATE:
+        reason = str(item.reason_ja).strip()
+
+        # プログラム的3日連続同方向バイアス検知 (全モデル共通: 構造的シフトの誤減衰を防止)
+        ar_hist = (recent_residuals or {}).get(item.area, [])
+        last3_vals: list[float] = []
+        for entry in ar_hist[-3:]:
+            v = entry.get("median_residual_yen")
+            if v is not None:
+                try:
+                    fv = float(v)
+                    if np.isfinite(fv):
+                        last3_vals.append(fv)
+                except (TypeError, ValueError):
+                    pass
+        if len(last3_vals) == 3 and (all(x >= 2.0 for x in last3_vals) or all(x <= -2.0 for x in last3_vals)):
+            if mult < 1.10:
+                mult = float(np.clip(max(mult, 1.10), DRIFT_MULT_MIN, DRIFT_MULT_MAX))
+                reason = f"{reason} [3日連続同方向バイアス検知: 減衰無効化]"
+
+        if conf >= eff_conf_gate:
             d_off = float(np.clip(item.daytime_offset_yen, DAYTIME_OFFSET_MIN, DAYTIME_OFFSET_MAX))
             p_off = float(np.clip(item.peak_offset_yen, PEAK_OFFSET_MIN, PEAK_OFFSET_MAX))
         else:
@@ -482,7 +511,7 @@ def sanitize_report(report: MarketRegimeReport, day_str: str, model_used: str) -
             "daytime_offset_yen": round(d_off, 3),
             "peak_offset_yen": round(p_off, 3),
             "confidence": round(conf, 3),
-            "reason_ja": str(item.reason_ja).strip()[:160],
+            "reason_ja": reason[:160],
         }
     for ar in AREAS:
         if ar not in areas_map:
@@ -499,6 +528,7 @@ def sanitize_report(report: MarketRegimeReport, day_str: str, model_used: str) -
         "target_date": day_str,
         "created_at": datetime.now().astimezone().isoformat(),
         "model_used": model_used,
+        "is_fallback_model": is_fallback,
         "market_summary_ja": str(report.market_summary_ja).strip()[:400],
         "areas": areas_map,
     }
@@ -611,13 +641,18 @@ def run_advisor(day: pd.Timestamp, dry_run: bool = False) -> int:
                     "mime_type": "application/json",
                     "schema": schema,
                 },
-                timeout=45.0,
+                timeout=95.0,
             )
             raw_json = getattr(interaction, "output_text", None) or ""
             if not raw_json:
                 raise RuntimeError(f"{mdl} returned empty output_text")
             parsed = MarketRegimeReport.model_validate_json(raw_json)
-            payload = sanitize_report(parsed, day_str, mdl)
+            payload = sanitize_report(
+                parsed,
+                day_str,
+                mdl,
+                recent_residuals=digest.get("recent_5day_forecast_residuals_actual_minus_pred"),
+            )
             LATEST_JSON.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
             with HISTORY_JSONL.open("a", encoding="utf-8") as f:
                 f.write(json.dumps(payload, ensure_ascii=False) + "\n")
