@@ -1,0 +1,152 @@
+name: "Weekly Area Model Retrain (AreaPrice2)"
+
+on:
+  schedule:
+    - cron: '0 13 * * 0' # Every Sunday 22:00 JST
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  retrain-models:
+    runs-on: windows-latest
+    timeout-minutes: 150
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: "utf-8"
+
+    steps:
+      - name: "Checkout repository"
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: "Set up Python 3.12"
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: "Install Python dependencies"
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          pip install numpy pandas pyarrow scikit-learn lightgbm catboost requests urllib3 jpholiday openpyxl truststore joblib
+
+      - name: "Map virtual P drive and restore data bundle from Release"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $pRoot = Join-Path $env:RUNNER_TEMP "p_drive"
+          New-Item -ItemType Directory -Force -Path $pRoot | Out-Null
+          subst P: $pRoot
+          Get-PSDrive P
+
+          gh release download latest-data --repo "${{ github.repository }}" --pattern "cloud_release_bundle.zip" --clobber
+          if (!(Test-Path "cloud_release_bundle.zip")) {
+            throw "cloud_release_bundle.zip not found in release latest-data"
+          }
+
+          python -c "
+          import shutil, zipfile
+          from pathlib import Path
+          dest = Path('P:/\u30a8\u30ea\u30a2\u30d7\u30e9\u30a4\u30b92')
+          dest.mkdir(parents=True, exist_ok=True)
+          with zipfile.ZipFile('cloud_release_bundle.zip', 'r') as zf:
+              for m in zf.infolist():
+                  if m.filename.startswith('.github/'):
+                      continue
+                  zf.extract(m, dest)
+          repo_root = Path('.')
+          for sub in ('\u5b66\u7fd2', 'database', '\u4e88\u6e2c', '\u4ed5\u69d8'):
+              sdir = repo_root / sub
+              if sdir.exists():
+                  for f in sdir.rglob('*'):
+                      if f.is_file():
+                          rel = f.relative_to(repo_root)
+                          dst = dest / rel
+                          dst.parent.mkdir(parents=True, exist_ok=True)
+                          shutil.copy2(f, dst)
+          print('Restored and overlaid repo files onto', dest)
+          "
+
+      - name: "Set timezone to Asia/Tokyo (JST)"
+        shell: pwsh
+        run: |
+          Set-TimeZone -Id "Tokyo Standard Time"
+          Get-Date
+
+      - name: "Refresh DBs and retrain models (recency weighted)"
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $Root = "P:\エリアプライス2"
+          $Database = Join-Path $Root "database"
+          $Learning = Join-Path $Root "学習"
+          $Occto = Join-Path $Database "occtoデータ"
+          $Weather = Join-Path $Database "天気9エリア"
+          $Supply = Join-Path $Database "送配電９社データ"
+
+          function Run-Opt([string]$title, [string]$scriptPath, [string[]]$pyArgs = @()) {
+            Write-Host "`n=== $title (optional) ===" -ForegroundColor Yellow
+            if (!(Test-Path $scriptPath)) {
+              Write-Host "SKIP not found: $scriptPath" -ForegroundColor Yellow
+              return
+            }
+            $old = Get-Location
+            try {
+              Set-Location (Split-Path -Parent $scriptPath)
+              & python (Split-Path -Leaf $scriptPath) @pyArgs
+              if ($LASTEXITCODE -ne 0) {
+                Write-Host "WARN $title exit=$LASTEXITCODE (continuing)" -ForegroundColor Yellow
+              }
+            } catch {
+              Write-Host "WARN $title error: $($_.Exception.Message) (continuing)" -ForegroundColor Yellow
+            } finally {
+              Set-Location $old
+            }
+          }
+
+          function Run-Req([string]$title, [string]$scriptPath, [string[]]$pyArgs = @()) {
+            Write-Host "`n=== $title ===" -ForegroundColor Cyan
+            if (!(Test-Path $scriptPath)) {
+              throw "Script not found: $scriptPath"
+            }
+            $old = Get-Location
+            try {
+              Set-Location (Split-Path -Parent $scriptPath)
+              & python (Split-Path -Leaf $scriptPath) @pyArgs
+              if ($LASTEXITCODE -ne 0) {
+                throw "$title failed exit=$LASTEXITCODE"
+              }
+            } finally {
+              Set-Location $old
+            }
+          }
+
+          Run-Opt "9-area supply master" (Join-Path $Supply "update_area_supply_master.py") @("--lookback-days", "45", "--daily-stale-days", "30", "--hokkaido-stale-days", "30", "--shikoku-stale-days", "30", "--chubu-monthly-grace-days", "31")
+          Run-Req "JEPX spot download" (Join-Path $Learning "download_jepx_spot_summary.py")
+          Run-Req "JEPX spot master update" (Join-Path $Learning "update_jepx_spot_master.py")
+          Run-Opt "OCCTO 3 datasets" (Join-Path $Occto "download_occto_dayaftertomorrow_3datasets_requests_final.py")
+          Run-Opt "OCCTO interconnection" (Join-Path $Occto "download_occto_interconnection_tomorrow_dayaftertomorrow.py")
+          Run-Opt "OCCTO da8 update" (Join-Path $Learning "update_occto_da8.py")
+          Run-Req "Weather 9-area update" (Join-Path $Weather "update_weather_forecast_9area_30min.py")
+          Run-Req "Solar5 weather update" (Join-Path $Learning "area_solar5_calendar_features.py") @("--update")
+          Run-Req "Integrate past data" (Join-Path $Learning "integrate_past_data.py")
+          Run-Req "Integrate future data" (Join-Path $Learning "integrate_future_data_occto_v3.py")
+          Run-Req "Rebuild training chain v8" (Join-Path $Learning "rebuild_training_chain_v8.py")
+          Run-Req "Export recency-weighted models" (Join-Path $Learning "export_cloud_inference_models.py")
+
+      - name: "Rebuild cloud_release_bundle.zip and upload to latest-data"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          python "P:\エリアプライス2\学習\build_cloud_package.py"
+          $zipPath = "P:\エリアプライス2\cloud_release_bundle.zip"
+          if (!(Test-Path $zipPath)) {
+            throw "cloud_release_bundle.zip was not created"
+          }
+          gh release upload latest-data $zipPath --repo "${{ github.repository }}" --clobber
+          Write-Host "Uploaded refreshed cloud_release_bundle.zip to latest-data" -ForegroundColor Green
