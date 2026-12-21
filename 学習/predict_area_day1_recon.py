@@ -176,7 +176,7 @@ def apply_history_drift_correction(area: str, pred_prices: np.ndarray, target_dt
         if price_col not in jepx.columns:
             return pred_prices, 0.0
 
-        jepx["dt"] = pd.to_datetime(jepx["受渡日"]) + pd.to_timedelta((pd.to_numeric(jepx["時刻コード"]) - 1) * 30, unit="m")
+        jepx["dt"] = pd.to_datetime(jepx["受渡日"], format="mixed") + pd.to_timedelta((pd.to_numeric(jepx["時刻コード"]) - 1) * 30, unit="m")
         act_map = pd.to_numeric(jepx.drop_duplicates("dt", keep="last").set_index("dt")[price_col], errors="coerce")
 
         day_norm = pd.Timestamp(target_dt.min()).normalize()
@@ -203,10 +203,128 @@ def apply_history_drift_correction(area: str, pred_prices: np.ndarray, target_dt
         ewma_bias = float(daily_med_err.ewm(span=span, min_periods=2).mean().iloc[-1])
         if not np.isfinite(ewma_bias):
             return pred_prices, 0.0
-        adj = float(np.clip(k * ewma_bias, -2.8, 2.8))
+        last3 = daily_med_err.iloc[-3:]
+        is_persistent = (len(last3) == 3) and (bool((last3 >= 2.0).all()) or bool((last3 <= -2.0).all()))
+        if is_persistent:
+            eff_k = max(float(k), 0.55)
+            cap = 4.8
+            print(f"  [Persistent Drift] {area}: 3日連続同方向残差を検知 -> k={eff_k:.2f}, cap=±{cap:.1f}円 (ewma={ewma_bias:+.2f})")
+        else:
+            eff_k = float(k)
+            cap = 2.8
+        adj = float(np.clip(eff_k * ewma_bias, -cap, cap))
         return pred_prices + adj, adj
     except Exception:
         return pred_prices, 0.0
+
+
+def detect_west_coupling_regime(day: pd.Timestamp, idx: pd.DatetimeIndex) -> tuple[bool, np.ndarray, dict[str, float]]:
+    """確定済み D-1 実績のみを用いて、中部−関西分断 × 関西−中国結合レジームを因果的に判定する (リークゼロ)。"""
+    empty_mask = np.zeros(len(idx), dtype=bool)
+    if not JEPX_MASTER.exists():
+        return False, empty_mask, {}
+    try:
+        jepx = None
+        for enc in ("utf-8-sig", "cp932"):
+            try:
+                jepx = pd.read_csv(JEPX_MASTER, encoding=enc, low_memory=False)
+                break
+            except UnicodeDecodeError:
+                pass
+        if jepx is None:
+            return False, empty_mask, {}
+        jepx["dt"] = pd.to_datetime(jepx["受渡日"], format="mixed") + pd.to_timedelta(
+            (pd.to_numeric(jepx["時刻コード"]) - 1) * 30, unit="m"
+        )
+        jm_idx = jepx.drop_duplicates("dt", keep="last").set_index("dt").sort_index()
+        p_idx = idx - pd.Timedelta(days=1)
+        s_chu_d1 = pd.to_numeric(jm_idx["エリアプライス中部(円/kWh)"].reindex(p_idx), errors="coerce").to_numpy(float)
+        s_kan_d1 = pd.to_numeric(jm_idx["エリアプライス関西(円/kWh)"].reindex(p_idx), errors="coerce").to_numpy(float)
+        s_chg_d1 = pd.to_numeric(jm_idx["エリアプライス中国(円/kWh)"].reindex(p_idx), errors="coerce").to_numpy(float)
+
+        valid_slots = np.isfinite(s_chu_d1) & np.isfinite(s_kan_d1) & np.isfinite(s_chg_d1)
+        if int(valid_slots.sum()) < 24:
+            return False, empty_mask, {}
+
+        gap_ec_med = float(np.nanmedian(s_chu_d1 - s_kan_d1))
+        gap_kc_med = float(np.nanmedian(np.abs(s_kan_d1 - s_chg_d1)))
+        eq_kc_frac = float(np.nanmean(np.isclose(s_kan_d1[valid_slots], s_chg_d1[valid_slots], atol=0.05)))
+        day_west_gate = (gap_ec_med >= 3.0) and ((gap_kc_med <= 2.5) or (eq_kc_frac >= 0.35))
+        slot_west_mask = valid_slots & ((s_chu_d1 - s_kan_d1) >= 3.0) & (np.abs(s_kan_d1 - s_chg_d1) <= 1.5)
+        stats = {
+            "gap_ec_med": gap_ec_med,
+            "gap_kc_med": gap_kc_med,
+            "eq_kc_frac": eq_kc_frac,
+        }
+        return day_west_gate, slot_west_mask, stats
+    except Exception:
+        return False, empty_mask, {}
+
+
+def apply_hokuriku_kansai_west_coupling(
+    out: pd.DataFrame,
+    day_west_gate: bool,
+    slot_west_mask: np.ndarray,
+    w_chu: float = 0.55,
+) -> pd.DataFrame:
+    """西側分断×中国結合レジーム時に、北陸・関西の合意価格を中国エリア予測へ連動させる (raw/final双方更新)。"""
+    need = {"hokuriku", "kansai", "chugoku"}
+    if not need.issubset(set(out["area"].astype(str).unique())):
+        return out
+
+    sub_hok = out[out["area"] == "hokuriku"].sort_values("target_datetime")
+    sub_kan = out[out["area"] == "kansai"].sort_values("target_datetime")
+    sub_chg = out[out["area"] == "chugoku"].sort_values("target_datetime")
+    if not (len(sub_hok) == 48 and len(sub_kan) == 48 and len(sub_chg) == 48):
+        return out
+    if len(slot_west_mask) != 48:
+        return out
+    if not (
+        (sub_hok["target_datetime"].to_numpy() == sub_kan["target_datetime"].to_numpy()).all()
+        and (sub_hok["target_datetime"].to_numpy() == sub_chg["target_datetime"].to_numpy()).all()
+    ):
+        return out
+
+    w_vec = np.where(
+        day_west_gate & slot_west_mask,
+        w_chu,
+        np.where(day_west_gate | slot_west_mask, w_chu * 0.60, 0.0),
+    )
+    active = w_vec > 0.0
+    if not active.any():
+        return out
+
+    p_hok = sub_hok["predicted_price_yen_kwh"].to_numpy(float)
+    p_kan = sub_kan["predicted_price_yen_kwh"].to_numpy(float)
+    p_chg = sub_chg["predicted_price_yen_kwh"].to_numpy(float)
+    r_hok = sub_hok["pred_raw_before_drift"].to_numpy(float)
+    r_kan = sub_kan["pred_raw_before_drift"].to_numpy(float)
+    r_chg = sub_chg["pred_raw_before_drift"].to_numpy(float)
+
+    cons_fin = 0.5 * (p_hok + p_kan)
+    cons_raw = 0.5 * (r_hok + r_kan)
+    p_new_hok = np.clip(np.where(active, (1.0 - w_vec) * cons_fin + w_vec * p_chg, p_hok), 0.01, None)
+    p_new_kan = np.clip(np.where(active, (1.0 - w_vec) * cons_fin + w_vec * p_chg, p_kan), 0.01, None)
+    r_new_hok = np.clip(np.where(active, (1.0 - w_vec) * cons_raw + w_vec * r_chg, r_hok), 0.01, None)
+    r_new_kan = np.clip(np.where(active, (1.0 - w_vec) * cons_raw + w_vec * r_chg, r_kan), 0.01, None)
+
+    out = out.copy()
+    for ar, idx_rows, p_new, r_new in (
+        ("hokuriku", sub_hok.index, p_new_hok, r_new_hok),
+        ("kansai", sub_kan.index, p_new_kan, r_new_kan),
+    ):
+        out.loc[idx_rows, "predicted_price_yen_kwh"] = p_new
+        out.loc[idx_rows, "pred_raw_before_drift"] = r_new
+        if "system_pred" in out.columns and "premium_pred" in out.columns:
+            out.loc[idx_rows, "premium_pred"] = p_new - out.loc[idx_rows, "system_pred"].to_numpy(float)
+        if "model_used" in out.columns:
+            out.loc[idx_rows, "model_used"] = out.loc[idx_rows, "model_used"].astype(str) + "+WestCoupling"
+
+    print(
+        f"  [West Coupling] hokuriku/kansai: {int(active.sum())}/48 コマで中国結合連動を適用 "
+        f"(hok {p_hok.mean():.2f}->{p_new_hok.mean():.2f}, kan {p_kan.mean():.2f}->{p_new_kan.mean():.2f}, chg={p_chg.mean():.2f})"
+    )
+    return out
 
 
 def compute_west_split_weights(area: str, w_base: float, idx: pd.DatetimeIndex, xa: pd.DataFrame) -> np.ndarray:
@@ -229,7 +347,7 @@ def compute_west_split_weights(area: str, w_base: float, idx: pd.DatetimeIndex, 
                 except UnicodeDecodeError:
                     pass
             if jepx is not None:
-                jepx["dt"] = pd.to_datetime(jepx["受渡日"]) + pd.to_timedelta((pd.to_numeric(jepx["時刻コード"]) - 1) * 30, unit="m")
+                jepx["dt"] = pd.to_datetime(jepx["受渡日"], format="mixed") + pd.to_timedelta((pd.to_numeric(jepx["時刻コード"]) - 1) * 30, unit="m")
                 jm_idx = jepx.drop_duplicates("dt", keep="last").set_index("dt")
                 s_chu = pd.to_numeric(jm_idx["エリアプライス中部(円/kWh)"], errors="coerce")
                 s_ar = pd.to_numeric(jm_idx[f"エリアプライス{AREA_JP[area]}(円/kWh)"], errors="coerce")
@@ -388,6 +506,13 @@ def predict(a):
     except Exception as e_lr:
         print(f"WARN LLM相場レジーム診断読込スキップ: {e_lr}")
 
+    west_day_gate, west_slot_mask, west_stats = detect_west_coupling_regime(day, idx)
+    if west_day_gate:
+        print(
+            f">> 中部−関西分断×中国結合レジームを検知 (gap_ec_med={west_stats.get('gap_ec_med', 0.0):.2f}円, "
+            f"gap_kc_med={west_stats.get('gap_kc_med', 0.0):.2f}円, kan==chg={west_stats.get('eq_kc_frac', 0.0)*100:.0f}%)"
+        )
+
     for ar in AREAS:
         try:
             if ar == "tokyo":
@@ -432,17 +557,27 @@ def predict(a):
                 ca = m["ca"]
                 cp = m["cp"]
                 use_anc_cal = (m.get("anchor_type") == "anc_cal") or ("anc_cal_area" in ca)
-                if use_anc_cal or ("anc_cal_area" in (m.get("ca_zero") or [])):
-                    anc_vals, diff_l1 = compute_area_anc_cal(xa, acol)
-                    xa["anc_cal_area"] = anc_vals
-                    xa["anc_cal_minus_l1"] = diff_l1
+                if ar == "kansai" and west_day_gate:
+                    lag = pd.to_numeric(xa[acol], errors="coerce").to_numpy(float)
+                    xa["anc_cal_area"] = lag
+                    xa["anc_cal_minus_l1"] = 0.0
+                    print(
+                        f"  [West-Split Anchor Guard] kansai: 中部-関西分断×中国結合を検知 "
+                        f"(gap_ec={west_stats.get('gap_ec_med', 0.0):.2f}, kan==chg={west_stats.get('eq_kc_frac', 0.0)*100:.0f}%) "
+                        f"-> 7日ラグアンカーを停止し前日(lag1)基準へ切替"
+                    )
+                else:
+                    if use_anc_cal or ("anc_cal_area" in (m.get("ca_zero") or [])):
+                        anc_vals, diff_l1 = compute_area_anc_cal(xa, acol)
+                        xa["anc_cal_area"] = anc_vals
+                        xa["anc_cal_minus_l1"] = diff_l1
+                    lag = xa["anc_cal_area"].to_numpy(float) if use_anc_cal else pd.to_numeric(xa[acol], errors="coerce").to_numpy(float)
                 for col_need in ca:
                     if col_need not in xa.columns:
                         xa[col_need] = np.nan
                 for col_need in cp:
                     if col_need not in xp.columns:
                         xp[col_need] = np.nan
-                lag = xa["anc_cal_area"].to_numpy(float) if use_anc_cal else pd.to_numeric(xa[acol], errors="coerce").to_numpy(float)
                 if np.isnan(lag).any():
                     raise RuntimeError(f"{acol} が欠損です(前日の{ar}の価格がJEPXマスターにありません)")
                 X_a = E.matrix(xa.reset_index(), ca)
@@ -531,14 +666,25 @@ def predict(a):
             else:
                 A, acol, ca, P, pcol, cp = prep(ar)
                 F = fit_area(A, acol, ca, P, cp, day, a.gap_days)
-                if ar in CAL_ANCHOR_AREAS:
+                if ar == "kansai" and west_day_gate:
+                    lag = pd.to_numeric(xa[acol], errors="coerce").to_numpy(float)
+                    xa["anc_cal_area"] = lag
+                    xa["anc_cal_minus_l1"] = 0.0
+                    print(
+                        f"  [West-Split Anchor Guard] kansai: 中部-関西分断×中国結合を検知 "
+                        f"(gap_ec={west_stats.get('gap_ec_med', 0.0):.2f}, kan==chg={west_stats.get('eq_kc_frac', 0.0)*100:.0f}%) "
+                        f"-> 7日ラグアンカーを停止し前日(lag1)基準へ切替"
+                    )
+                elif ar in CAL_ANCHOR_AREAS:
                     anc_vals, diff_l1 = compute_area_anc_cal(xa, acol)
                     xa["anc_cal_area"] = anc_vals
                     xa["anc_cal_minus_l1"] = diff_l1
+                    lag = xa["anc_cal_area"].to_numpy(float)
+                else:
+                    lag = pd.to_numeric(xa[acol], errors="coerce").to_numpy(float)
                 miss = [c for c in ca if c not in xa.columns] + [c for c in cp if c not in xp.columns]
                 if miss:
                     raise RuntimeError(f"将来の特徴量が足りません({len(miss)}列): {miss[:4]}")
-                lag = xa["anc_cal_area"].to_numpy(float) if ar in CAL_ANCHOR_AREAS else pd.to_numeric(xa[acol], errors="coerce").to_numpy(float)
                 if np.isnan(lag).any():
                     raise RuntimeError(f"{acol} が欠損です(前日の{ar}の価格がJEPXマスターにありません)")
                 X_a = E.matrix(xa.reset_index(), ca)
@@ -605,6 +751,7 @@ def predict(a):
         return 1
 
     out = pd.concat(rows, ignore_index=True)
+    out = apply_hokuriku_kansai_west_coupling(out, west_day_gate, west_slot_mask, w_chu=0.55)
     OUT.mkdir(parents=True, exist_ok=True)
     out.to_csv(OUT / "forecast_area_day1_recon_latest.csv", index=False, encoding="utf-8-sig")
 
