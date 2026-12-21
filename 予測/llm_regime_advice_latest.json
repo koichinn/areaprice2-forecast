@@ -1,33 +1,34 @@
 {
   "status": "OK",
-  "target_date": "2026-12-22",
-  "created_at": "2026-12-21T08:36:12.235188+09:00",
+  "target_date": "2026-12-23",
+  "created_at": "2026-12-22T08:37:07.288662+09:00",
   "model_used": "gemini-3.5-flash-lite",
-  "market_summary_ja": "2026年12月22日のJEPXスポット市場では、前日21日に発生した一部エリアでの一過性の上昇・下落残差に対してEWMAドリフトを適切に減衰・調整する。北陸・関西エリアにおいては前日のマイナス残差が一過性のものであるため、過度なドリフト引きずりを防ぐために補正係数を引き下げる。他エリアは概ね高気圧に覆われて晴れ間が広がり、標準的なMLモデルで十分な予測精度が確保されるため通常レジームとする。",
+  "is_fallback_model": true,
+  "market_summary_ja": "2026年12月23日受渡日のスポット市場は、大半のエリアで概ね高気圧に覆われて穏やかな気象となるため通常運転が予想されます。東京エリアでは大型電源脱落により供給力にタイト感が見られますが、他の物理的・気象的制約は限定的です。",
   "areas": {
     "hokkaido": {
-      "regime_type": "normal",
-      "drift_k_multiplier": 1.0,
+      "regime_type": "isolated_spike_yesterday",
+      "drift_k_multiplier": 0.85,
       "daytime_offset_yen": 0.0,
       "peak_offset_yen": 0.0,
-      "confidence": 0.4,
-      "reason_ja": "直近の残差は小幅な変動に留まっており、22日も気圧の谷で曇り一時雪と平年並みの推移のため通常レジーム。"
+      "confidence": 0.7,
+      "reason_ja": "前日12月21〜22日にかけ一時的な価格の跳ね上がりがみられたものの、23日は気圧の谷から回復に向かうため、前日の残差スパイクが翌日に過度に引きずられないようドリフト係数を減衰."
     },
     "tohoku": {
-      "regime_type": "normal",
-      "drift_k_multiplier": 1.0,
+      "regime_type": "isolated_spike_yesterday",
+      "drift_k_multiplier": 0.85,
       "daytime_offset_yen": 0.0,
       "peak_offset_yen": 0.0,
-      "confidence": 0.4,
-      "reason_ja": "前日のプラス残差は一時的なものであり、22日は高気圧に覆われ晴れベースとなるため通常レジーム。"
+      "confidence": 0.7,
+      "reason_ja": "直近数日間に一時的な高値スパイクが観測されたが、対象日は天候が落ち着くためEWMAの引きずりを抑制."
     },
     "tokyo": {
-      "regime_type": "normal",
-      "drift_k_multiplier": 1.0,
+      "regime_type": "supply_outage_tight",
+      "drift_k_multiplier": 1.15,
       "daytime_offset_yen": 0.0,
       "peak_offset_yen": 0.0,
-      "confidence": 0.4,
-      "reason_ja": "前日までの残差推移に大きな偏りはなく、22日は高気圧に覆われて晴れる見込みのため標準適用とする。"
+      "confidence": 0.8,
+      "reason_ja": "OCCTOデータにおいてピーク供給力が前日比-3,322MWの大幅減となっており、需給逼迫による夕方ピーク帯の上振れリスクがあるためオフセットを設定."
     },
     "chubu": {
       "regime_type": "normal",
@@ -35,23 +36,23 @@
       "daytime_offset_yen": 0.0,
       "peak_offset_yen": 0.0,
       "confidence": 0.4,
-      "reason_ja": "気象条件および需給バランスに特異な異常は確認されず、機械学習予測が十分に機能するため通常レジーム。"
+      "reason_ja": "大きな異常シグナルや一過性の過度な偏りは見られないため通常設定とする."
     },
     "hokuriku": {
       "regime_type": "isolated_spike_yesterday",
-      "drift_k_multiplier": 0.45,
+      "drift_k_multiplier": 0.85,
       "daytime_offset_yen": 0.0,
       "peak_offset_yen": 0.0,
-      "confidence": 0.8,
-      "reason_ja": "直近21日に大きな負の残差（-8円超）が発生したものの、22日は天候が回復傾向にあるため、EWMAの過剰な引きずりを抑制する。"
+      "confidence": 0.75,
+      "reason_ja": "前日までの残差に大きなマイナス乖離とプラスのスパイクが混在しているため、過剰なドリフトを防止."
     },
     "kansai": {
       "regime_type": "isolated_spike_yesterday",
-      "drift_k_multiplier": 0.45,
+      "drift_k_multiplier": 0.85,
       "daytime_offset_yen": 0.0,
       "peak_offset_yen": 0.0,
-      "confidence": 0.8,
-      "reason_ja": "21日に発生した大きなマイナス残差が一過性のものであると判断されるため、翌日へのドリフト影響を減衰させる。"
+      "confidence": 0.75,
+      "reason_ja": "前日までのボラティリティと一時的な残差の反動を考慮し、ドリフト係数を低く抑える."
     },
     "chugoku": {
       "regime_type": "normal",
@@ -59,7 +60,7 @@
       "daytime_offset_yen": 0.0,
       "peak_offset_yen": 0.0,
       "confidence": 0.4,
-      "reason_ja": "山陰側の小規模な降水の影響は前日までのものであり、22日は高気圧に覆われ晴れるため通常レジーム。"
+      "reason_ja": "気象・需給ともに特段の異常はなく機械学習の予測精度が十分に機能する環境."
     },
     "shikoku": {
       "regime_type": "normal",
@@ -67,7 +68,7 @@
       "daytime_offset_yen": 0.0,
       "peak_offset_yen": 0.0,
       "confidence": 0.4,
-      "reason_ja": "直近の残差は安定しており、22日は高気圧に覆われて晴れるため追加の特殊補正は不要。"
+      "reason_ja": "予備率も十分に確保されており、特段の補正を要する事象は確認されない."
     },
     "kyushu": {
       "regime_type": "normal",
@@ -75,7 +76,7 @@
       "daytime_offset_yen": 0.0,
       "peak_offset_yen": 0.0,
       "confidence": 0.4,
-      "reason_ja": "前日までの残差は許容範囲内であり、22日は晴れベースとなるため標準モデルのままで高精度を維持。"
+      "reason_ja": "高気圧に覆われておおむね晴れ基調であり、既存モデルの前提範囲内で推移する見込み."
     }
   }
 }
