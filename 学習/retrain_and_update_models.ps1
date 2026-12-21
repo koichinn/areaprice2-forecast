@@ -24,7 +24,7 @@ param(
 $ErrorActionPreference = "Stop"
 
 # P: ドライブ確認（未マウント時は自動マウント）
-$targetDir = "C:\Users\中西孝一\OneDrive - NTTアノードエナジー株式会社\ドキュメント\program\エリアプライス2"
+$targetDir = "C:\Users\中西孝一\OneDrive - NTTアノードエナジー株式会社\ドキュメント\program"
 if (!(Test-Path "P:\")) {
   Write-Host "[Info] P: ドライブを自動マウントします: $targetDir" -ForegroundColor Cyan
   subst P: $targetDir
@@ -64,9 +64,13 @@ Write-Host " 実行日時: $((Get-Date).ToString('yyyy-MM-dd HH:mm:ss'))" -Foreg
 Write-Host "**********************************************************" -ForegroundColor Green
 
 # 1. 送配電9社 需給実績マスター
-Run-Step "[1/8] 送配電9社 需給実績マスター更新 (area_supply_master_v2.parquet)" `
-  (Join-Path $Supply "update_area_supply_master.py") `
-  @("--lookback-days", "$SupplyLookbackDays", "--daily-stale-days", "30", "--hokkaido-stale-days", "30", "--shikoku-stale-days", "30", "--chubu-monthly-grace-days", "31")
+try {
+  Run-Step "[1/8] 送配電9社 需給実績マスター更新 (area_supply_master_v2.parquet)" `
+    (Join-Path $Supply "update_area_supply_master.py") `
+    @("--lookback-days", "$SupplyLookbackDays", "--daily-stale-days", "30", "--hokkaido-stale-days", "30", "--shikoku-stale-days", "30", "--chubu-monthly-grace-days", "31")
+} catch {
+  Write-Host "WARN 9社需給マスター更新で一部取得失敗（既存データで続行）: $($_.Exception.Message)" -ForegroundColor Yellow
+}
 
 # 2. JEPX約定価格・入札量マスター
 Run-Step "[2/8-A] JEPX 年別CSVダウンロード" (Join-Path $Learning "download_jepx_spot_summary.py")
