@@ -23,6 +23,7 @@ BRANCH = "main"
 
 DEFAULT_SYNC_FILES = [
     ".github/workflows/daily_forecast.yml",
+    ".github/workflows/weekly_retrain.yml",
     "学習/predict_system_day1_occto.py",
     "学習/system_day1_v3_calib.json",
     "学習/fast_tune_system_day1.py",
