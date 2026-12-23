@@ -41,6 +41,7 @@ ESSENTIAL_DATA_GLOBS = [
     "database/JPEXデータ/data/jepx_spot_summary_master.csv",
     "database/JPEXデータ/data/spot_summary_2026.csv",
     "database/JPEXデータ/data/jepx_virtualprice_diff_master.parquet",
+    "database/JPEXデータ/data/hjks_area_outage_daily.parquet",
     # 天気9エリア (直近データ + 過去統合用履歴)
     "database/天気9エリア/*.parquet",
     "database/天気9エリア/*.csv",
