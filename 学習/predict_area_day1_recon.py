@@ -398,6 +398,19 @@ def prep(area, v8dir=None, include_solar5_calpair: bool | None = None):
                 cp = cp + add_sp
         except Exception as e_s5:
             print(f"WARN {area} Solar5/CalPair特徴量結合スキップ: {e_s5}")
+    try:
+        import area_wind_pop_hjks_features as WPHV
+        wphv = WPHV.build_wind_pop_hjks_vp_features(A.index, area)
+        add_wa = [c for c in wphv.columns if c not in ca]
+        add_wp = [c for c in wphv.columns if c not in cp]
+        if add_wa:
+            A = A.drop(columns=[c for c in add_wa if c in A.columns], errors="ignore").join(wphv[add_wa], how="left")
+            ca = ca + add_wa
+        if add_wp:
+            P = P.drop(columns=[c for c in add_wp if c in P.columns], errors="ignore").join(wphv[add_wp], how="left")
+            cp = cp + add_wp
+    except Exception as e_wp:
+        print(f"WARN {area} Wind/Pop/HJKS/VP特徴量結合スキップ: {e_wp}")
     if area in CAL_ANCHOR_AREAS:
         anc_cal, diff_l1 = compute_area_anc_cal(A, acol)
         A["anc_cal_area"] = anc_cal
@@ -548,6 +561,13 @@ def predict(a):
                 xp = xp.drop(columns=[c for c in enh_day.columns if c in xp.columns], errors="ignore").join(enh_day, how="left")
             except Exception as e_s5d:
                 print(f"WARN {ar} Solar5/CalPair推論特徴量スキップ: {e_s5d}")
+            try:
+                import area_wind_pop_hjks_features as WPHV
+                wphv_day = WPHV.build_wind_pop_hjks_vp_features(idx, ar)
+                xa = xa.drop(columns=[c for c in wphv_day.columns if c in xa.columns], errors="ignore").join(wphv_day, how="left")
+                xp = xp.drop(columns=[c for c in wphv_day.columns if c in xp.columns], errors="ignore").join(wphv_day, how="left")
+            except Exception as e_wpd:
+                print(f"WARN {ar} Wind/Pop/HJKS/VP推論特徴量スキップ: {e_wpd}")
 
             zero_slots_cnt = 0
             cat_used = False
