@@ -166,6 +166,8 @@ try{
 
  try{Run-Python '4b 太陽光集中5地点気象更新' (Join-Path $Learning 'area_solar5_calendar_features.py') @('--update')}catch{Log "WARN 太陽光5地点気象更新失敗（既存マスターで続行）: $($_.Exception.Message)" Yellow}
 
+ try{Run-Python '4c 風力・人口気象＆HJKS停止・入札傾き更新' (Join-Path $Learning 'area_wind_pop_hjks_features.py') @('--update')}catch{Log "WARN 風力/HJKS更新失敗（既存マスターで続行）: $($_.Exception.Message)" Yellow}
+
  Run-Python '2 過去統合データ再生成' (Join-Path $Learning 'integrate_past_data.py')
 
  $Past=Join-Path $Database '統合データ\past_integrated_9area_30min.parquet'
