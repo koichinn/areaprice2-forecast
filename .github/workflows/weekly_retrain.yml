@@ -133,6 +133,7 @@ jobs:
           Run-Opt "OCCTO da8 update" (Join-Path $Learning "update_occto_da8.py")
           Run-Req "Weather 9-area update" (Join-Path $Weather "update_weather_forecast_9area_30min.py")
           Run-Req "Solar5 weather update" (Join-Path $Learning "area_solar5_calendar_features.py") @("--update")
+          Run-Opt "Wind/Pop/HJKS update" (Join-Path $Learning "area_wind_pop_hjks_features.py") @("--update")
           Run-Req "Integrate past data" (Join-Path $Learning "integrate_past_data.py")
           Run-Req "Integrate future data" (Join-Path $Learning "integrate_future_data_occto_v3.py")
           Run-Req "Rebuild training chain v8" (Join-Path $Learning "rebuild_training_chain_v8.py")
