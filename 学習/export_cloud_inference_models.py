@@ -349,6 +349,14 @@ def export_tokyo_models(iter_scale: float = 0.35):
     if add_sol_cols:
         d = pd.concat([d, enh_tok[add_sol_cols]], axis=1)
 
+    # 東京 OOF検証済みブロック (風力風速 + 人口気温/HDD + JEPX入札カーブ局所傾き＆交差。HJKSは東京OOFで+0.031悪化のため除外)
+    import area_wind_pop_hjks_features as WPHV
+    tok_wphv_cols = list(WPHV.WP_BASE_COLS + WPHV.WP_DIFF_COLS + WPHV.VP_COLS)
+    wphv_tok = WPHV.build_wind_pop_hjks_vp_features(pd.DatetimeIndex(t), "tokyo")[tok_wphv_cols].reset_index(drop=True)
+    add_wphv_cols = [c for c in tok_wphv_cols if c not in d.columns]
+    if add_wphv_cols:
+        d = pd.concat([d, wphv_tok[add_wphv_cols]], axis=1)
+
     tr = d["target"].notna().to_numpy(bool)
     htr = t.dt.hour.to_numpy()[tr]
     y_tok = d["target"].to_numpy(float)
@@ -368,7 +376,7 @@ def export_tokyo_models(iter_scale: float = 0.35):
         tok_feats = tok_feats_saved
     else:
         tok_feats = B.select_top_features(d, cand_cols, res_tok_cal, must_keep, top_k=195)
-    tok_feats = sorted(list(set(tok_feats) | set(new_drift_feats)))
+    tok_feats = sorted(list(set(tok_feats) | set(new_drift_feats) | set(tok_wphv_cols)))
     cat_tok_feats = list(dict.fromkeys(tok_feats + list(enh_tok.columns)))
 
     if prem_feats_saved and all(c in d.columns for c in prem_feats_saved):
