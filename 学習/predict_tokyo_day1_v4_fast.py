@@ -121,6 +121,19 @@ def predict_tokyo_day1_fast(day: pd.Timestamp, p_sys: np.ndarray, model_pkg: dic
     new_drift_feats = [c for c in daily_summary.columns if "ewma" in c or "momentum" in c or "ratio" in c]
     d = d.merge(daily_summary[new_drift_feats], on="_date", how="left")
 
+    # 東京 Wind/Pop/JEPX入札傾き特徴量を結合 (OOF検証済み: WP + VP ブロック)
+    try:
+        import area_wind_pop_hjks_features as WPHV
+        wphv_cols = list(WPHV.WP_BASE_COLS + WPHV.WP_DIFF_COLS + WPHV.VP_COLS)
+        wphv_all = WPHV.build_wind_pop_hjks_vp_features(pd.DatetimeIndex(t), "tokyo")[wphv_cols].reset_index(drop=True)
+        for c_wp in wphv_cols:
+            d[c_wp] = wphv_all[c_wp].to_numpy(dtype=np.float32)
+    except Exception as e_wp:
+        print(f"  [WindPopVP Warning] 東京特徴量結合スキップ: {e_wp}")
+    for c_need in set(tok_feats) | set(prem_feats):
+        if c_need not in d.columns:
+            d[c_need] = np.nan
+
     na_tok = int((d.loc[te, tok_feats].isna().sum() > 0).sum())
     na_prem = int((d.loc[te, prem_feats].isna().sum() > 0).sum())
     print(f"  [Tokyo Fast] DAY1={day.strftime('%Y-%m-%d')} tok_feats={len(tok_feats)}(欠損列={na_tok}) prem_feats={len(prem_feats)}(欠損列={na_prem})")
