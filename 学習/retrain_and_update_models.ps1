@@ -93,6 +93,11 @@ if (Test-Path $weatherScript) {
   Run-Step "[4/8] 天気9エリア 気象予報・実績更新" $weatherScript
 }
 Run-Step "[4/8-B] 9エリア太陽光集中5地点 気象マスター更新" (Join-Path $Learning "area_solar5_calendar_features.py") @("--update")
+try {
+  Run-Step "[4/8-C] 風力・人口気象＆HJKS停止・入札傾きマスター更新" (Join-Path $Learning "area_wind_pop_hjks_features.py") @("--update")
+} catch {
+  Write-Host "WARN 風力/HJKS更新で一部失敗（既存データで続行）: $($_.Exception.Message)" -ForegroundColor Yellow
+}
 
 # 5. 過去統合データの再生成 (需給 + JEPX + OCCTO + 気象の全結合)
 Run-Step "[5/8] 過去統合データ再生成 (past_integrated_9area_30min.parquet)" (Join-Path $Learning "integrate_past_data.py")
