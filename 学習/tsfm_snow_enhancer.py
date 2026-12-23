@@ -85,8 +85,8 @@ SNOW_SOLAR_CONFIG: dict[str, dict[str, float]] = {
         "lon": 141.3469,
         "sd_onset_m": 0.03,
         "sd_full_span_m": 0.15,
-        "alpha": 0.80,
-        "max_lift_yen": 2.50,
+        "alpha": 0.30,
+        "max_lift_yen": 1.00,
     }
 }
 
