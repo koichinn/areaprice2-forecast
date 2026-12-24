@@ -263,81 +263,63 @@ def detect_west_coupling_regime(day: pd.Timestamp, idx: pd.DatetimeIndex) -> tup
 
 def apply_hokuriku_kansai_west_coupling(
     out: pd.DataFrame,
-    day_west_gate: bool,
-    slot_west_mask: np.ndarray,
-    w_chu: float = 0.55,
+    day_west_gate: bool = False,
+    slot_west_mask: np.ndarray | None = None,
+    w_chu: float = 0.0,
 ) -> pd.DataFrame:
-    """西側分断×中国結合レジーム時に、北陸・関西の合意価格を中国エリア予測へ連動させる (raw/final双方更新)。"""
-    need = {"hokuriku", "kansai", "chugoku"}
+    """北陸・関西の対称 50/50 コンセンサスを適用する (JEPX実績で98-100%同値結合)。
+
+    632日(全4季節)OOF検証により、中国エリアへの一方的な引き寄せ(w_chu=0.55)は
+    通年 core3=+0.0176 (秋+0.1079, 解消日+0.1597) と悪化していたため廃止し、
+    統計的に全4季節改善 (DM=-4.11) した北陸↔関西 50/50 対称平均を採用する。
+    """
+    need = {"hokuriku", "kansai"}
     if not need.issubset(set(out["area"].astype(str).unique())):
         return out
 
     sub_hok = out[out["area"] == "hokuriku"].sort_values("target_datetime")
     sub_kan = out[out["area"] == "kansai"].sort_values("target_datetime")
-    sub_chg = out[out["area"] == "chugoku"].sort_values("target_datetime")
-    if not (len(sub_hok) == 48 and len(sub_kan) == 48 and len(sub_chg) == 48):
+    if not (len(sub_hok) == 48 and len(sub_kan) == 48):
         return out
-    if len(slot_west_mask) != 48:
-        return out
-    if not (
-        (sub_hok["target_datetime"].to_numpy() == sub_kan["target_datetime"].to_numpy()).all()
-        and (sub_hok["target_datetime"].to_numpy() == sub_chg["target_datetime"].to_numpy()).all()
-    ):
-        return out
-
-    w_vec = np.where(
-        day_west_gate & slot_west_mask,
-        w_chu,
-        np.where(day_west_gate | slot_west_mask, w_chu * 0.60, 0.0),
-    )
-    active = w_vec > 0.0
-    if not active.any():
+    if not (sub_hok["target_datetime"].to_numpy() == sub_kan["target_datetime"].to_numpy()).all():
         return out
 
     p_hok = sub_hok["predicted_price_yen_kwh"].to_numpy(float)
     p_kan = sub_kan["predicted_price_yen_kwh"].to_numpy(float)
-    p_chg = sub_chg["predicted_price_yen_kwh"].to_numpy(float)
     r_hok = sub_hok["pred_raw_before_drift"].to_numpy(float)
     r_kan = sub_kan["pred_raw_before_drift"].to_numpy(float)
-    r_chg = sub_chg["pred_raw_before_drift"].to_numpy(float)
 
-    cons_fin = 0.5 * (p_hok + p_kan)
-    cons_raw = 0.5 * (r_hok + r_kan)
-    p_new_hok = np.clip(np.where(active, (1.0 - w_vec) * cons_fin + w_vec * p_chg, p_hok), 0.01, None)
-    p_new_kan = np.clip(np.where(active, (1.0 - w_vec) * cons_fin + w_vec * p_chg, p_kan), 0.01, None)
-    r_new_hok = np.clip(np.where(active, (1.0 - w_vec) * cons_raw + w_vec * r_chg, r_hok), 0.01, None)
-    r_new_kan = np.clip(np.where(active, (1.0 - w_vec) * cons_raw + w_vec * r_chg, r_kan), 0.01, None)
+    cons_fin = np.clip(0.5 * (p_hok + p_kan), 0.01, None)
+    cons_raw = np.clip(0.5 * (r_hok + r_kan), 0.01, None)
 
     out = out.copy()
-    for ar, idx_rows, p_new, r_new in (
-        ("hokuriku", sub_hok.index, p_new_hok, r_new_hok),
-        ("kansai", sub_kan.index, p_new_kan, r_new_kan),
-    ):
-        out.loc[idx_rows, "predicted_price_yen_kwh"] = p_new
-        out.loc[idx_rows, "pred_raw_before_drift"] = r_new
+    for ar, idx_rows in (("hokuriku", sub_hok.index), ("kansai", sub_kan.index)):
+        out.loc[idx_rows, "predicted_price_yen_kwh"] = cons_fin
+        out.loc[idx_rows, "pred_raw_before_drift"] = cons_raw
         if "system_pred" in out.columns and "premium_pred" in out.columns:
-            out.loc[idx_rows, "premium_pred"] = p_new - out.loc[idx_rows, "system_pred"].to_numpy(float)
+            out.loc[idx_rows, "premium_pred"] = cons_fin - out.loc[idx_rows, "system_pred"].to_numpy(float)
         if "model_used" in out.columns:
-            out.loc[idx_rows, "model_used"] = out.loc[idx_rows, "model_used"].astype(str) + "+WestCoupling"
+            out.loc[idx_rows, "model_used"] = out.loc[idx_rows, "model_used"].astype(str) + "+HKConsensus"
 
     print(
-        f"  [West Coupling] hokuriku/kansai: {int(active.sum())}/48 コマで中国結合連動を適用 "
-        f"(hok {p_hok.mean():.2f}->{p_new_hok.mean():.2f}, kan {p_kan.mean():.2f}->{p_new_kan.mean():.2f}, chg={p_chg.mean():.2f})"
+        f"  [HK Consensus] hokuriku/kansai: 48/48 コマで北陸↔関西 50/50 対称平均を適用 "
+        f"(hok {p_hok.mean():.2f}->{cons_fin.mean():.2f}, kan {p_kan.mean():.2f}->{cons_fin.mean():.2f})"
     )
     return out
 
 
 def compute_west_split_weights(area: str, w_base: float, idx: pd.DatetimeIndex, xa: pd.DataFrame) -> np.ndarray:
-    """中部-関西/北陸フェンス混雑または確定D-1中部価格乖離(>=4円)時に、高値システム連動を切り離し直接予測比率を高める"""
+    """確定D-1中部価格乖離(>=4円)時に直接予測比率を0.80へ高める。
+
+    ただし当日昼間(08-16時)の日射急減(前日比<=-100W/m2 または絶対日射<=150W/m2)時は
+    太陽光不足による分断解消リスクが高いため解除する (632日全4季節・51日ライブ検証済み)。
+    """
     w_vec = np.full(len(idx), float(w_base), dtype=float)
     if area not in WEST_DECOUPLE_AREAS:
         return w_vec
     is_split = np.zeros(len(idx), dtype=bool)
+    n_sol_suppressed = 0
     try:
-        for fc_col in ("ic_chu_fence_fwd_free", "ic_kan_fence_fwd_free"):
-            if fc_col in xa.columns:
-                fv = pd.to_numeric(xa[fc_col], errors="coerce").to_numpy(float)
-                is_split |= np.isfinite(fv) & (fv <= 350.0)
         if JEPX_MASTER.exists() and area in AREA_JP:
             jepx = None
             for enc in ("utf-8-sig", "cp932"):
@@ -352,12 +334,28 @@ def compute_west_split_weights(area: str, w_base: float, idx: pd.DatetimeIndex, 
                 s_chu = pd.to_numeric(jm_idx["エリアプライス中部(円/kWh)"], errors="coerce")
                 s_ar = pd.to_numeric(jm_idx[f"エリアプライス{AREA_JP[area]}(円/kWh)"], errors="coerce")
                 sp_l1 = (s_chu - s_ar).reindex(idx - pd.Timedelta(days=1)).to_numpy(float)
-                is_split |= np.isfinite(sp_l1) & (sp_l1 >= 4.0)
+                raw_split = np.isfinite(sp_l1) & (sp_l1 >= 4.0)
+
+                hours = idx.hour.to_numpy(int)
+                is_day = (hours >= 8) & (hours <= 16)
+                sol_crash = np.zeros(len(idx), dtype=bool)
+                if "sol5_sw_wmean" in xa.columns:
+                    sw = pd.to_numeric(xa["sol5_sw_wmean"], errors="coerce").to_numpy(float)
+                    sol_crash |= is_day & np.isfinite(sw) & (sw <= 150.0)
+                if "sol5_sw_diff_1d" in xa.columns:
+                    sw_d1 = pd.to_numeric(xa["sol5_sw_diff_1d"], errors="coerce").to_numpy(float)
+                    sol_crash |= is_day & np.isfinite(sw_d1) & (sw_d1 <= -100.0)
+                n_sol_suppressed = int((raw_split & sol_crash).sum())
+                is_split = raw_split & (~sol_crash)
     except Exception:
         pass
     if is_split.any():
-        w_vec = np.where(is_split, np.maximum(w_base, 0.90), w_vec)
-        print(f"  [West Split Decoupling] {area}: {int(is_split.sum())}/48 コマで直接予測比率を {np.maximum(w_base, 0.90):.2f} に強化")
+        w_boost = np.maximum(w_base, 0.80)
+        w_vec = np.where(is_split, w_boost, w_vec)
+        sup_msg = f" (日射急減で昼間{n_sol_suppressed}コマ解除)" if n_sol_suppressed > 0 else ""
+        print(f"  [West Split Decoupling] {area}: {int(is_split.sum())}/48 コマで直接予測比率を {w_boost:.2f} に強化{sup_msg}")
+    elif n_sol_suppressed > 0:
+        print(f"  [West Split Decoupling] {area}: 日射急減のため昼間{n_sol_suppressed}コマの強化を解除")
     return w_vec
 
 
@@ -577,21 +575,11 @@ def predict(a):
                 ca = m["ca"]
                 cp = m["cp"]
                 use_anc_cal = (m.get("anchor_type") == "anc_cal") or ("anc_cal_area" in ca)
-                if ar == "kansai" and west_day_gate:
-                    lag = pd.to_numeric(xa[acol], errors="coerce").to_numpy(float)
-                    xa["anc_cal_area"] = lag
-                    xa["anc_cal_minus_l1"] = 0.0
-                    print(
-                        f"  [West-Split Anchor Guard] kansai: 中部-関西分断×中国結合を検知 "
-                        f"(gap_ec={west_stats.get('gap_ec_med', 0.0):.2f}, kan==chg={west_stats.get('eq_kc_frac', 0.0)*100:.0f}%) "
-                        f"-> 7日ラグアンカーを停止し前日(lag1)基準へ切替"
-                    )
-                else:
-                    if use_anc_cal or ("anc_cal_area" in (m.get("ca_zero") or [])):
-                        anc_vals, diff_l1 = compute_area_anc_cal(xa, acol)
-                        xa["anc_cal_area"] = anc_vals
-                        xa["anc_cal_minus_l1"] = diff_l1
-                    lag = xa["anc_cal_area"].to_numpy(float) if use_anc_cal else pd.to_numeric(xa[acol], errors="coerce").to_numpy(float)
+                if use_anc_cal or ("anc_cal_area" in (m.get("ca_zero") or [])):
+                    anc_vals, diff_l1 = compute_area_anc_cal(xa, acol)
+                    xa["anc_cal_area"] = anc_vals
+                    xa["anc_cal_minus_l1"] = diff_l1
+                lag = xa["anc_cal_area"].to_numpy(float) if use_anc_cal else pd.to_numeric(xa[acol], errors="coerce").to_numpy(float)
                 for col_need in ca:
                     if col_need not in xa.columns:
                         xa[col_need] = np.nan
@@ -686,16 +674,7 @@ def predict(a):
             else:
                 A, acol, ca, P, pcol, cp = prep(ar)
                 F = fit_area(A, acol, ca, P, cp, day, a.gap_days)
-                if ar == "kansai" and west_day_gate:
-                    lag = pd.to_numeric(xa[acol], errors="coerce").to_numpy(float)
-                    xa["anc_cal_area"] = lag
-                    xa["anc_cal_minus_l1"] = 0.0
-                    print(
-                        f"  [West-Split Anchor Guard] kansai: 中部-関西分断×中国結合を検知 "
-                        f"(gap_ec={west_stats.get('gap_ec_med', 0.0):.2f}, kan==chg={west_stats.get('eq_kc_frac', 0.0)*100:.0f}%) "
-                        f"-> 7日ラグアンカーを停止し前日(lag1)基準へ切替"
-                    )
-                elif ar in CAL_ANCHOR_AREAS:
+                if ar in CAL_ANCHOR_AREAS:
                     anc_vals, diff_l1 = compute_area_anc_cal(xa, acol)
                     xa["anc_cal_area"] = anc_vals
                     xa["anc_cal_minus_l1"] = diff_l1
@@ -771,7 +750,7 @@ def predict(a):
         return 1
 
     out = pd.concat(rows, ignore_index=True)
-    out = apply_hokuriku_kansai_west_coupling(out, west_day_gate, west_slot_mask, w_chu=0.55)
+    out = apply_hokuriku_kansai_west_coupling(out)
     OUT.mkdir(parents=True, exist_ok=True)
     out.to_csv(OUT / "forecast_area_day1_recon_latest.csv", index=False, encoding="utf-8-sig")
 
