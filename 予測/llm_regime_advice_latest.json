@@ -1,18 +1,18 @@
 {
   "status": "OK",
-  "target_date": "2026-12-27",
-  "created_at": "2026-12-26T08:36:14.104544+09:00",
+  "target_date": "2026-12-28",
+  "created_at": "2026-12-27T08:35:21.389576+09:00",
   "model_used": "gemini-3.5-flash-lite",
   "is_fallback_model": true,
-  "market_summary_ja": "対象日(2026-12-27)は日曜日であり、全国的に冬型の気圧配置が持続または緩む過程にあります。多くのエリアで既存機械学習モデルの予測残差は一過性かつ通常範囲内ですが、九州エリアにおける前日比-800MW以上の大型電源等の供給力急減や、北陸・北海道における積雪・厳冬の影響を慎重に診断しています。",
+  "market_summary_ja": "2026年12月28日は、北海道エリアで厳冬気象と厳しい予備率継続により高めのプライスレジemsを維持する一方、その他のエリアでは概ね通常範囲内の推移を見込む。一部エリアで前日の残差の揺り戻しや軽微な気圧の谷の影響が見られるが、大半のエリアは信頼度基準を満たしnormalとする。",
   "areas": {
     "hokkaido": {
-      "regime_type": "normal",
-      "drift_k_multiplier": 1.0,
-      "daytime_offset_yen": 0.0,
-      "peak_offset_yen": 0.0,
-      "confidence": 0.4,
-      "reason_ja": "冬型の気圧配置が夜にかけて緩む見込みであり、直近残差も一過性の変動に留まるため通常日と判定。"
+      "regime_type": "supply_outage_tight",
+      "drift_k_multiplier": 1.15,
+      "daytime_offset_yen": 0.5,
+      "peak_offset_yen": 1.0,
+      "confidence": 0.85,
+      "reason_ja": "最低エリア予備率が-14.9%と非常に厳しく、厳冬寒波による需要増と供給力低下（ピーク供給力前日比-167MW）が複合しているため。"
     },
     "tohoku": {
       "regime_type": "normal",
@@ -20,7 +20,7 @@
       "daytime_offset_yen": 0.0,
       "peak_offset_yen": 0.0,
       "confidence": 0.4,
-      "reason_ja": "前日(12/26)のマイナス残差は発生しているものの、対象日は晴れや曇りで気象条件に特段の急変がないため通常対応。"
+      "reason_ja": "直近残差に一過性の変動はあるものの、需給バランスは安定しており特段の異常シグナルは見当たらないため。"
     },
     "tokyo": {
       "regime_type": "normal",
@@ -28,7 +28,7 @@
       "daytime_offset_yen": 0.0,
       "peak_offset_yen": 0.0,
       "confidence": 0.4,
-      "reason_ja": "冬型の気圧配置が続き晴れベースの予報。直近残差の振れ幅は許容範囲内であり追加の補正は不要。"
+      "reason_ja": "高気圧に覆われて晴れ、供給力・予備率ともに許容範囲内であるため通常運用とする。"
     },
     "chubu": {
       "regime_type": "normal",
@@ -36,15 +36,15 @@
       "daytime_offset_yen": 0.0,
       "peak_offset_yen": 0.0,
       "confidence": 0.4,
-      "reason_ja": "概ね晴れでおおむね安定した需給環境が継続するため、標準の機械学習予測をそのまま適用。"
+      "reason_ja": "直近5日間の残差も安定しており、特段の強い偏りや供給リスクはないため。"
     },
     "hokuriku": {
-      "regime_type": "normal",
-      "drift_k_multiplier": 1.0,
+      "regime_type": "supply_outage_tight",
+      "drift_k_multiplier": 1.1,
       "daytime_offset_yen": 0.0,
       "peak_offset_yen": 0.0,
-      "confidence": 0.4,
-      "reason_ja": "積雪深はあるものの標準的な物理太陽光減衰補正が既に織り込まれており、追加オフセットの必要性はない。"
+      "confidence": 0.78,
+      "reason_ja": "最低エリア予備率が-16.2%と非常に低く、需要に対し供給力がタイトな状態にあるため。"
     },
     "kansai": {
       "regime_type": "normal",
@@ -52,7 +52,7 @@
       "daytime_offset_yen": 0.0,
       "peak_offset_yen": 0.0,
       "confidence": 0.4,
-      "reason_ja": "直近の残差推移に顕著な継続的偏りはなく、エリア予備率も健全な水準を維持している。"
+      "reason_ja": "予備率はプラスを維持しており、機械学習のベース予測が十分に機能する環境であるため。"
     },
     "chugoku": {
       "regime_type": "normal",
@@ -60,7 +60,7 @@
       "daytime_offset_yen": 0.0,
       "peak_offset_yen": 0.0,
       "confidence": 0.4,
-      "reason_ja": "山陰側で雪や曇りが続くが、受渡日の日曜日の需要減退を考慮すると特異な相場急変リスクは低い。"
+      "reason_ja": "直近残差の振れはあるが、継続的な強いシフトとは認められず通常設定とする。"
     },
     "shikoku": {
       "regime_type": "normal",
@@ -68,15 +68,15 @@
       "daytime_offset_yen": 0.0,
       "peak_offset_yen": 0.0,
       "confidence": 0.4,
-      "reason_ja": "直近5日間の残差はプラスマイナスに分散しており、特別なレジームシフトのシグナルは認められない。"
+      "reason_ja": "広域予備率、エリア予備率ともに安定しており、気象条件も大きな混乱要因とならないため。"
     },
     "kyushu": {
-      "regime_type": "supply_outage_tight",
-      "drift_k_multiplier": 1.1,
+      "regime_type": "normal",
+      "drift_k_multiplier": 1.0,
       "daytime_offset_yen": 0.0,
       "peak_offset_yen": 0.0,
-      "confidence": 0.76,
-      "reason_ja": "OCCTOデータにおいて前日比-803MWの供給力急減が確認され、日射低下と相まって夕方ピーク帯の引き締めリスクが懸念されるため微小な上方オフセットを付与。"
+      "confidence": 0.4,
+      "reason_ja": "エリア予備率が1.2%とやや低いものの、特段の致命的な供給支障の報はなく既存モデルで対応可能であるため。"
     }
   }
 }
